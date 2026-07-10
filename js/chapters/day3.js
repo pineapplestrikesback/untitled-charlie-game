@@ -1,6 +1,6 @@
 // DAY THREE — the v-e-t. Deep breath. You are a brave doggy.
 // (Ported from the old Act III, enriched: a reluctant departure, a dignified
-//  weigh-in, and a pastry that must — MUST — go uneaten.)
+//  weigh-in, and a sandwich that must — MUST — go uneaten.)
 Chapters.register({
   id: 3,
   title: "DAY THREE",
@@ -15,15 +15,14 @@ Chapters.register({
     ["ladies",   "say hi to the nice ladies"],
     ["scale",    "sit on the scale with dignity"],
     ["checkup",  "sit still for the checkup"],
-    ["sandwich", "do NOT eat the receptionist's pastry"],
+    ["sandwich", "do NOT eat the receptionist's sandwich"],
     ["biscuit",  "collect your well-earned biscuit"],
     ["home",     "trot home, proud of yourself"],
   ],
 
-  // the receptionist's pastry, flaky and buttery, waiting on its plate to test your character
-  // (item KIND is "pastry" so drawItemIcon renders the croissant; the task id stays "sandwich")
+  // the receptionist's sandwich, waiting on its plate to test your character
   items: [
-    ["pastry", 3020, 270, "sandwich"],
+    ["sandwich", 3020, 270, "sandwich"],
   ],
 
   // the humans announce v-e-t time and set off; Charlie is asked to follow
@@ -104,7 +103,7 @@ Chapters.register({
 
   onGrab(g, kind) {
     if (kind === "biscuit") g.charlie.proud = 999; // proud the whole way home
-    if (kind === "pastry" && !g.tasks.sandwich.done) {
+    if (kind === "sandwich" && !g.tasks.sandwich.done) {
       say(NPCS.vetB, "not the PASTRY—!", 1.8, true);
     }
   },
@@ -165,12 +164,12 @@ Chapters.register({
         say(NPCS.vetA, "🦴 this is for you!", 3);
       },
     },
-    // the receptionist's pastry. it is right there. it is buttery. you must not.
+    // the receptionist's sandwich. it is right there. it smells incredible. you must not.
     sandwich: {
-      label: "do NOT eat the receptionist's pastry…",
+      label: "do NOT eat the receptionist's sandwich…",
       temptation: true,
-      guardItem: "pastry",
-      failText: "…you ate the receptionist's pastry. SCANDALOUS. (she forgives you.)",
+      guardItem: "sandwich",
+      failText: "…you ate the receptionist's sandwich. SCANDALOUS. (she forgives you.)",
       active: (g) => g.tasks.checkup.done && !g.tasks.sandwich.done,
       inside: (g) => {
         const d = Math.hypot(g.charlie.x - 3020, g.charlie.y - 270);
@@ -180,7 +179,7 @@ Chapters.register({
       onDone: (g) => {
         g.completeTask("sandwich");
         say(NPCS.vetB, "such RESTRAINT. good girl.", 2.6);
-        g.banner("the pastry remains uneaten. a triumph of the will.");
+        g.banner("the sandwich remains uneaten. a triumph of the will.");
       },
     },
   },
