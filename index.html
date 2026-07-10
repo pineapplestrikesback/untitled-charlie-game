@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Untitled Charlie Game</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="ui">
+  <div id="todo-hint">📝 <b>Tab</b> — to-do list &nbsp;·&nbsp; <b>Space</b> — bark &nbsp;·&nbsp; <b>E</b> — grab</div>
+
+  <div id="todo" class="hidden">
+    <div class="todo-paper">
+      <h2 id="todo-title">to do (as a dog)</h2>
+      <ul id="todo-list"></ul>
+      <div class="todo-foot">— Charlie 🐾</div>
+    </div>
+  </div>
+
+  <div id="banner" class="hidden"></div>
+
+  <div id="courage" class="hidden">
+    <div class="courage-label">be brave…</div>
+    <div class="courage-track"><div id="courage-fill"></div></div>
+  </div>
+
+  <div id="title-screen">
+    <div class="title-card">
+      <h1>Untitled<br>Charlie Game</h1>
+      <p class="subtitle">it is a lovely morning in the garden,<br>and you are a very good dog.</p>
+      <p class="press">press any key</p>
+      <p class="controls">WASD / arrows — move · SPACE — bark · E — grab · TAB — to-do list · SHIFT — zoomies</p>
+    </div>
+  </div>
+
+  <div id="ending-screen" class="hidden">
+    <div class="ending-card">
+      <h1>GOOD GIRL, CHARLIE.</h1>
+      <div id="ending-lines"></div>
+      <p class="press" id="ending-restart">press R to play again</p>
+    </div>
+  </div>
+</div>
+
+<script src="js/audio.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/world.js"></script>
+<script src="js/npcs.js"></script>
+<script src="js/tasks.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
