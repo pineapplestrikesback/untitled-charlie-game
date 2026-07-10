@@ -294,8 +294,7 @@ function updateNPCs(dt, t, g) {
     vb.dir = -1;
   }
 
-  // chapter-placed NPCs (ducks, geese, squirrels…) drive themselves
-  for (const key in NPCS) { const n = NPCS[key]; if (n.update) n.update(dt, t, g); }
+  // (chapter-placed NPCs drive themselves — n.update runs once, in the header loop)
 }
 
 function walkConvoy(npc, waypoints, speed, dt) {
