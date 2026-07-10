@@ -4,8 +4,8 @@
 // ---- key coordinates, named once so the whole day reads cleanly ----
 const D5POS = {
   ladyGap:   [2260, 1470],   // the lady's post — leads you in, waits for the shopping
-  butcher:   [1900, 2030],   sitSpot:  [1900, 2175],
-  bakery:    [2350, 2030],   charmSpot:[2350, 2175],
+  butcher:   [1900, 2030],   sitSpot:  [1900, 2100],
+  bakery:    [2350, 2030],   charmSpot:[2350, 2100],
   tourist:   [2820, 2330],
   photoSpot: [2882, 2600],
   kid:       [2720, 2432],   coin:     [2900, 2502],   // coin in the fountain rim pool
