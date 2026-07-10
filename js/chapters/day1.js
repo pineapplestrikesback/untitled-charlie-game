@@ -1,5 +1,55 @@
 // DAY ONE — the garden. It is a lovely morning, and you are a very good dog.
-// (Ported from the old Act I: chicken, postman, letter, tiny dog, vacuum, trowel.)
+// (Ported from the old Act I, now enriched: a tutorial dig, a sock with a
+//  destiny, and three pigeons who have overstayed their welcome.)
+
+// ---- day-1 transient state (reset in onEnter, rebuilt from what's done) ----
+const D1 = {
+  pigeonsFled: 0,     // pigeons shooed off the lawn (0..3)
+  hintPending: false, // the one-time "hold Q to sniff" nudge is still owed
+  peckChatT: 3,       // idle "coo" cadence for the flock
+};
+
+// the three lawn pigeons' pecking spots, just off the patio
+const D1_PIGEON_HOME = [[600, 606], [676, 596], [644, 660]];
+
+// the tutorial dig by the flowerbed — one const object, reused each frame
+const D1_DIG = { id: "digintroDig", x: 512, y: 1082, item: "biscuit" };
+
+// send one pigeon flapping off the lawn; tally it, and call the day when it's three
+function d1pigeonFlee(n, g) {
+  if (n.fleeing || n.gone) return;
+  n.fleeing = true;
+  n.pecking = false;
+  n.dir = n.x < g.charlie.x ? -1 : 1;   // away from the terrifying dog
+  if (AudioKit.startle) AudioKit.startle();
+  if (g.tasks.pigeons.done) return;
+  D1.pigeonsFled++;
+  if (D1.pigeonsFled >= 3) {
+    g.completeTask("pigeons");
+    g.banner("lawn secured. three pigeons, zero survivors. (they're all fine.)");
+  } else {
+    g.banner("that's " + D1.pigeonsFled + " of 3 pigeons. keep at it.");
+  }
+}
+
+// a lawn pigeon: pecks and coos until a dog looms, then flaps off in a huff
+function d1pigeon(n, dt, t, g) {
+  if (G.chapter !== 1 || n.active === false) return;
+  if (n.fleeing) {
+    n.x += n.dir * 155 * dt;
+    n.y -= 130 * dt;
+    n.walk += dt * 12;
+    if (n.y < n.homeY - 260) { n.active = false; n.gone = true; }
+    return;
+  }
+  // bob between peck and up, drift gently back toward the home spot
+  n.peckT = (n.peckT || 0) - dt;
+  if (n.peckT <= 0) { n.peckT = 0.5 + Math.random() * 0.7; n.pecking = !n.pecking; }
+  const hx = n.homeX + Math.sin(t * 0.7 + n.phase) * 14;
+  if (Math.abs(n.x - hx) > 2) { n.x += (hx > n.x ? 1 : -1) * 16 * dt; n.dir = hx > n.x ? 1 : -1; }
+  if (Math.hypot(g.charlie.x - n.x, g.charlie.y - n.y) < 122) d1pigeonFlee(n, g);
+}
+
 Chapters.register({
   id: 1,
   title: "DAY ONE",
@@ -9,8 +59,11 @@ Chapters.register({
 
   tasks: [
     ["chicken",  "steal a chicken leg, hide it in your doghouse"],
+    ["digintro", "dig up your old bone (you know where you left it)"],
+    ["pigeons",  "chase the pigeons off the lawn"],
     ["postman",  "defend the house from the postman"],
     ["letter",   "helpfully deliver the mail"],
+    ["laundry0", "helpfully redistribute a sock"],
     ["tinydog1", "escort the tiny dog off the property"],
     ["vacuum",   "be brave about the robot vacuum"],
     ["trowel",   "help find the missing trowel"],
@@ -18,11 +71,33 @@ Chapters.register({
 
   items: [
     ["chicken", 946, 446, "chicken"],
+    ["sock",    820, 470, "laundry0"],   // pegged on the line by the shed
     ["trowel",  962, 1012, "trowel"],
   ],
 
   intro: [],
   outro: [],
+
+  // the tutorial dig by the flowerbed — present only until it's unearthed, so a
+  // restore (which rebuilds g.dug from saved bones alone) can't resurrect the mound
+  get digs() {
+    if (typeof G === "undefined" || !G.tasks || !G.tasks.digintro) return [];
+    return G.tasks.digintro.done ? [] : [D1_DIG];
+  },
+
+  // dotted trails: to the missing trowel, and to that old buried bone
+  scents: [
+    {
+      id: "trowel1",
+      activeWhen: (g) => !g.tasks.trowel.done && g.charlie.carrying !== "trowel",
+      points: [[760, 900], [830, 950], [900, 985], [945, 1004]],
+    },
+    {
+      id: "digintro1",
+      activeWhen: (g) => !g.tasks.digintro.done && !(g.dug && g.dug.has("digintroDig")),
+      points: [[760, 980], [680, 1020], [600, 1055], [540, 1076]],
+    },
+  ],
 
   onEnter(g, restored) {
     // reconstruct garden NPCs to match what's already been done (matters on
@@ -33,6 +108,23 @@ Chapters.register({
     if (g.tasks.tinydog1.done && td.state === "idle") { td.state = "street"; td.x = 1870; td.y = 690; td.fled1 = true; }
     const pm = NPCS.postman;
     if (g.tasks.postman.done) { pm.everActive = true; pm.active = false; pm.x = -500; }
+
+    // ---- the pigeons: pecking the lawn, or long since scattered ----
+    D1.pigeonsFled = g.tasks.pigeons.done ? 3 : 0;
+    const pigs = [NPCS.d1pigeonA, NPCS.d1pigeonB, NPCS.d1pigeonC];
+    pigs.forEach((p, i) => {
+      p.homeX = D1_PIGEON_HOME[i][0];
+      p.homeY = D1_PIGEON_HOME[i][1];
+      if (g.tasks.pigeons.done) { p.active = false; p.gone = true; }
+      else {
+        p.active = true; p.gone = false; p.fleeing = false; p.pecking = true;
+        p.x = p.homeX; p.y = p.homeY; p.peckT = Math.random(); p.dir = 1;
+      }
+    });
+
+    // the one-time sniff nudge — only on a fresh morning, never mid-restore
+    D1.hintPending = !restored;
+    D1.peckChatT = 3;
   },
 
   onUpdate(g, dt, t) {
@@ -45,13 +137,37 @@ Chapters.register({
       say(NPCS.man, "…where did the chicken go?", 2.6);
     }
 
+    // the old bone, remembered and unearthed (the dig itself is the whole task).
+    // finish() drops a bone-shaped treat; tidy it away this same frame (before it
+    // ever draws) so it can't rattle loose into later days — the joy is the dig.
+    if (!g.tasks.digintro.done && g.dug && g.dug.has("digintroDig")) {
+      g.completeTask("digintro");
+      const treat = g.items.find((i) => i.kind === "biscuit" && !i.held);
+      if (treat) g.removeItem(treat);
+      g.spawnHearts(512, 1052, 5, "✦");
+      g.banner("there it is. exactly where you left it. impeccable filing.");
+    }
+
     // the mail, helpfully returned
     if (!g.tasks.letter.done && C.carrying === "letter" && near(NPCS.man.x, NPCS.man.y, 95)) {
       g.takeCarried();
-      NPCS.man.state = "readLetter";
+      // do NOT enter the shared "readLetter" state here — that branch (npcs.js)
+      // fires "the vet. tomorrow." ~1.2s later, and that beat is reserved for the
+      // Day 2 outro (which re-arms saidVet=false to fire it there). keep the man
+      // idle and pre-set saidVet so the line can never pre-fire on a Day 1 morning.
+      NPCS.man.state = "idle";
+      NPCS.man.saidVet = true;
       say(NPCS.man, "oh! thank you Charlie", 2.2);
       g.spawnHearts(C.x, C.y - 70, 3);
       g.completeTask("letter");
+    }
+
+    // the sock, helpfully redistributed to the lady (it was clean)
+    if (!g.tasks.laundry0.done && C.carrying === "sock" && near(NPCS.lady.x, NPCS.lady.y, 95)) {
+      g.takeCarried();
+      say(NPCS.lady, "…that was the CLEAN washing. (good girl.)", 2.8);
+      g.spawnHearts(C.x, C.y - 70, 4);
+      g.completeTask("laundry0");
     }
 
     // the trowel, gardener reunited
@@ -77,6 +193,33 @@ Chapters.register({
     if (v.active && !v.defeated) {
       g.addFear(1 - Math.hypot(C.x - v.x, C.y - v.y) / 200);
     }
+
+    // the flock coos amongst itself until it's dealt with
+    if (!g.tasks.pigeons.done) {
+      D1.peckChatT -= dt;
+      if (D1.peckChatT <= 0) {
+        D1.peckChatT = 4 + Math.random() * 3;
+        const p = [NPCS.d1pigeonA, NPCS.d1pigeonB, NPCS.d1pigeonC].find((q) => q.active && !q.fleeing);
+        if (p) say(p, "coo.", 1.2);
+      }
+    }
+
+    // the one-time sniff tutorial, once the morning's had a moment to settle
+    if (D1.hintPending && g.dayT > 3) {
+      D1.hintPending = false;
+      g.banner("psst — hold <b>Q</b> to sniff. dotted trails lead to lost things.");
+    }
+  },
+
+  onBark(g) {
+    // a bark near the lawn scatters every pigeon within earshot
+    const C = g.charlie;
+    if (!g.tasks.pigeons.done) {
+      for (const key of ["d1pigeonA", "d1pigeonB", "d1pigeonC"]) {
+        const p = NPCS[key];
+        if (p.active && !p.fleeing && Math.hypot(C.x - p.x, C.y - p.y) < 210) d1pigeonFlee(p, g);
+      }
+    }
   },
 
   onGrab(g, kind) {
@@ -87,6 +230,7 @@ Chapters.register({
       AudioKit.startle();
       AudioKit.poke(1);
     }
+    if (kind === "sock" && Math.random() < 0.5) say(NPCS.lady, "Charlie — not the washing—", 1.8);
   },
 
   courage: {
@@ -102,4 +246,19 @@ Chapters.register({
       },
     },
   },
+});
+
+// ---- day-1 NPCs, created up front (inert until the morning begins) ----
+// three lawn pigeons — grey, cooing, and completely unbothered until they aren't
+["d1pigeonA", "d1pigeonB", "d1pigeonC"].forEach((key, i) => {
+  const p = addNPC(key, {
+    active: false, kind: "pigeon", bubbleY: 40,
+    pecking: true, fleeing: false, gone: false, phase: i * 2.1,
+    homeX: D1_PIGEON_HOME[i][0], homeY: D1_PIGEON_HOME[i][1],
+    draw: (ctx, n, t) => {
+      if (G.chapter !== 1 || n.active === false) return;
+      drawPigeon(ctx, n.x, n.y, n.dir, t, { pecking: n.pecking, fleeing: n.fleeing });
+    },
+  });
+  p.update = (dt, t, g) => d1pigeon(p, dt, t, g);
 });

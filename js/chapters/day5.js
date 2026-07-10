@@ -293,6 +293,7 @@ Chapters.register({
       onDone: (g) => {
         const tour = NPCS.tourist;
         tour.armsUp = true;
+        setTimeout(() => { tour.armsUp = false; }, 2200); // shot taken, camera down
         if (AudioKit.camera) AudioKit.camera();
         say(tour, "majestic!! don't move— PERFECT.", 2.8, true);
         g.completeTask("photo");
@@ -370,9 +371,10 @@ addNPC("mktPigeon3", { active: false, kind: "pigeon", update: (dt) => d5PigeonUp
 function d5DogUpdate(n, dt) {
   if (G.chapter !== 5 || n.active === false) return;
   if (n.fleeing) {
-    const d = stepToward(n, 2260, 1440, 240, dt);
+    // straight up the butcher-bakery alley (x 2080-2170 is clear of facades)
+    stepToward(n, 2125, 1490, 240, dt);
     n.walk += dt * 10;
-    if (n.y < 1560 || d < 14) { n.active = false; n.fled = true; n.fleeing = false; say(n, "hmph.", 1.4); }
+    if (n.y < 1560) { n.active = false; n.fled = true; n.fleeing = false; say(n, "hmph.", 1.4); }
     return;
   }
   n.wanderT = (n.wanderT || 0) - dt;

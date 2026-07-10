@@ -879,7 +879,8 @@ function drawVacuum(ctx, x, y, t, o = {}) {
 
 // ===================== ITEMS =====================
 function drawItemIcon(ctx, kind, x, y, t, held = false) {
-  if (kind === "kittenItem" && !held) return; // ground kitten is an NPC; no ghost shadow
+  // invisible gameplay targets: no icon, and no orphaned bobbing shadow either
+  if ((kind === "kittenItem" || kind === "grannyPet") && !held) return;
   ctx.save();
   ctx.translate(x, y);
   if (!held) {
@@ -1123,6 +1124,21 @@ function drawItemIcon(ctx, kind, x, y, t, held = false) {
       ctx.strokeStyle = "#9c4d38";
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, -1); ctx.stroke();
+      break;
+    }
+    case "sandwich": {
+      // the receptionist's lunch. do NOT.
+      ctx.fillStyle = "#e8c98a";                       // top slice
+      rr(ctx, -11, -10, 22, 6, 3); ctx.fill();
+      ctx.fillStyle = "#8fbf78";                       // lettuce frill
+      for (let i = -2; i <= 2; i++) { ell(ctx, i * 4.4, -4, 3, 2); ctx.fill(); }
+      ctx.fillStyle = "#d88a7a";                       // something pink and delicious
+      rr(ctx, -10, -4, 20, 3, 1.5); ctx.fill();
+      ctx.fillStyle = "#e8c98a";                       // bottom slice
+      rr(ctx, -11, -1, 22, 5, 3); ctx.fill();
+      ctx.fillStyle = "#d9b06c";
+      ell(ctx, -5, -12, 1.2, 1.2); ctx.fill();         // seeds
+      ell(ctx, 3, -11.5, 1.2, 1.2); ctx.fill();
       break;
     }
     case "breadstick": {
