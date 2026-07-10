@@ -1,1 +1,409 @@
-// DAY 4 — arrives with Phase 3. (A very good dog is worth the wait.)
+// DAY FOUR — the park. A lovely morning, a new gate, and one horrible goose.
+// (Fetch, a squirrel who has OPINIONS, four ducks, a picnic sausage, and — of
+//  course — that goose. A very good day for a very good dog.)
+
+// ---- key coordinates, named once so the whole day reads cleanly ----
+const D4POS = {
+  gap:       [640, 1420],   // the new park gap (opens today)
+  oak:       [320, 1800],   // the great oak — a squirrel lives here
+  blanket:   [1300, 1720],  // picnic blanket + two picnickers
+  sausage:   [1282, 1734],  // the sausage, on the blanket, briefly unguarded
+  picnicA:   [1300, 1690],  // the AWAKE picnicker (guards the sausage)
+  picnicB:   [1362, 1706],  // the snoozing one
+  oldMan:    [450, 2050],   // on the bench by the pond, minus his glasses
+  goose:     [620, 2450],   // THE GOOSE. south shore. it is horrible.
+  ducks:     [1000, 2090],  // four ducks, drifting on the north water
+  duckShore: [1000, 1985],  // the north bank — where you be brave about them
+  reeds:     [1050, 2400],  // the glasses, lost in the reeds
+  kid:       [1250, 2230],  // the kid, with a ball and a plan
+  squirrel:  [720, 1930],   // the squirrel starts here, then bolts for the oak
+};
+
+// ---- day-4 transient state (reset in onEnter, rebuilt from what's done) ----
+const D4 = {
+  fetchCount: 0,      // balls returned to the kid (0..3)
+  throwState: "idle", // idle | flying | waiting
+  throwT: 1.2,        // countdown to the next lob
+  throwTarget: null,  // [x,y] the ball is sailing toward
+  wadeT: 0,           // seconds spent in the shallows (wade task)
+};
+
+// the four ducks are day-4 residents; their draw/update no-op every other day.
+function d4Ducks() { return [NPCS.duck1, NPCS.duck2, NPCS.duck3, NPCS.duck4]; }
+
+Chapters.register({
+  id: 4,
+  title: "DAY FOUR",
+  subtitle: "the park",
+  todoTitle: "to do (at the park)",
+  ambience: { light: "golden", weather: "sun", mood: "park" },
+
+  tasks: [
+    ["gopark",   "follow your humans to the park"],
+    ["fetch",    "fetch. three times. you make the rules"],
+    ["squirrel", "escort the squirrel up its tree"],
+    ["ducks",    "be brave about the ducks"],
+    ["goose2",   "pay your respects to the horrible goose"],
+    ["sausage",  "acquire the picnic sausage"],
+    ["wade",     "test the water (for safety reasons)"],
+    ["glasses",  "find the old man's glasses"],
+    ["shake",    "shake dry next to someone (accidentally)"],
+  ],
+
+  // the sausage waits on the blanket; the glasses in the reeds; a ball for the
+  // kid to throw. all skipped on restore if their task is already done.
+  items: [
+    ["sausage",     D4POS.sausage[0], D4POS.sausage[1], "sausage"],
+    ["glassesItem", D4POS.reeds[0],   D4POS.reeds[1],   "glasses"],
+    ["ball",        D4POS.kid[0],     D4POS.kid[1] + 8, "fetch"],
+  ],
+
+  // the humans clock the weather and head for the new gap; a do-step opens it
+  // (skip-safe), then they stroll on to the blanket. gopark is player-driven:
+  // it ticks the moment Charlie crosses into the park (onUpdate).
+  intro: [
+    { say: ["man",  "look at that sky. park?", 2.2] },
+    { say: ["lady", "the park it is. come ON, Charlie.", 2.4] },
+    { pan: [D4POS.gap[0], D4POS.gap[1]] },
+    { do: (g) => { World.parkGateOpen = true; if (AudioKit.poke) AudioKit.poke(0.4); } },
+    { walk: ["man", 660, 1360, 200] },
+    { do: (g) => {
+        const m = NPCS.man, l = NPCS.lady;
+        m.x = D4POS.blanket[0] - 40; m.y = D4POS.blanket[1] + 6; m.dir = -1; m.state = "idle"; m.timer = 1e9;
+        l.x = D4POS.blanket[0] + 46; l.y = D4POS.blanket[1] + 30; l.dir = -1; l.state = "idle"; l.timer = 1e9;
+    } },
+    { banner: "off to the park — through the new gap." },
+    { panBack: true },
+  ],
+  // a soft close on a very good day at the park
+  outro: [
+    { say: ["man", "good park. good dog. best girl.", 3] },
+    { wait: 0.8 },
+  ],
+
+  onEnter(g, restored) {
+    // the gap is open all day. the intro's do-step is cosmetic: advance() writes
+    // the save right after onEnter (before the intro runs), so a mid-day reload
+    // would restore parkGateOpen=false and skip the intro. open it here, always.
+    World.parkGateOpen = true;
+    World.gateOpen = true;
+    World.vetDoorOpen = false;
+
+    // shared cast from other days, parked well out of the way
+    const v = NPCS.vacuum; v.defeated = true; v.state = "docked"; v.x = 1065; v.y = 330;
+    const td = NPCS.tinydog; td.state = "home"; td.x = 1590; td.y = 260; td.fled1 = true; td.fled2 = true;
+
+    // the humans settle on the blanket (they walk there in the intro; on a
+    // restore they're just already there)
+    const man = NPCS.man, lady = NPCS.lady;
+    man.state = "idle"; man.timer = 1e9; man.wp = 0; man.dir = -1;
+    lady.state = "idle"; lady.timer = 1e9; lady.wp = 0; lady.dir = -1;
+    if (restored) {
+      man.x = D4POS.blanket[0] - 40; man.y = D4POS.blanket[1] + 6;
+      lady.x = D4POS.blanket[0] + 46; lady.y = D4POS.blanket[1] + 30;
+    } else {
+      man.x = 700; man.y = 560; lady.x = 450; lady.y = 560;  // in the garden, pre-stroll
+    }
+
+    // the kid, out in the meadow with a ball and a plan
+    const kid = NPCS.kid;
+    kid.x = D4POS.kid[0]; kid.y = D4POS.kid[1]; kid.dir = -1; kid.timer = 1e9; kid.happy = g.tasks.fetch.done;
+
+    // reset the day's sub-progress, then rebuild it from the ticked-off tasks
+    D4.fetchCount = g.tasks.fetch.done ? 3 : 0;
+    D4.throwState = "idle"; D4.throwT = 1.2; D4.throwTarget = null;
+    D4.wadeT = g.tasks.wade.done ? 2 : 0;
+
+    // the old man, on his bench by the pond, squinting (his glasses are lost)
+    const om = NPCS.oldMan;
+    om.active = true; om.x = D4POS.oldMan[0]; om.y = D4POS.oldMan[1]; om.dir = 1;
+
+    // the two picnickers: one alert and territorial, one fast asleep
+    const pa = NPCS.picnicA;
+    pa.active = true; pa.x = D4POS.picnicA[0]; pa.y = D4POS.picnicA[1]; pa.dir = -1; pa.distractT = 0;
+    const pb = NPCS.picnicB;
+    pb.active = true; pb.x = D4POS.picnicB[0]; pb.y = D4POS.picnicB[1]; pb.dir = 1; pb.snoreT = 2;
+
+    // the squirrel — at large in the park, or already scolding from the oak
+    const sq = NPCS.squirrel;
+    sq.active = true; sq.spooked = false; sq.bounding = false;
+    if (g.tasks.squirrel.done) { sq.atOak = true; sq.x = D4POS.oak[0]; sq.y = D4POS.oak[1] + 20; sq.dir = 1; }
+    else { sq.atOak = false; sq.x = D4POS.squirrel[0]; sq.y = D4POS.squirrel[1]; sq.dir = -1; }
+
+    // four ducks, drifting on the north water
+    const dspots = [[960, 2085], [1032, 2095], [1000, 2110], [1046, 2074]];
+    d4Ducks().forEach((d, i) => {
+      d.active = true; d.x = dspots[i][0]; d.y = dspots[i][1];
+      d.dir = i % 2 ? 1 : -1; d.tx = d.x; d.ty = d.y; d.wanderT = 0; d.quackT = 1 + i;
+    });
+
+    // THE GOOSE, on its south-shore patrol
+    const goose = NPCS.gooseD4;
+    goose.active = true; goose.state = "patrol"; goose.menacing = true; goose.honking = false;
+    goose.x = D4POS.goose[0]; goose.y = D4POS.goose[1]; goose.dir = 1;
+    goose.honkT = 0; goose.patT = 0; goose.tx = D4POS.goose[0]; goose.nodded = g.tasks.goose2.done;
+  },
+  onUpdate(g, dt, t) {
+    const C = g.charlie;
+    const near = (x, y, r) => Math.hypot(C.x - x, C.y - y) < r;
+
+    // ---- gopark: you crossed into the park. that's the whole task. ----
+    if (!g.tasks.gopark.done && World.parkGateOpen && C.y > 1430) {
+      g.completeTask("gopark");
+      g.banner("into the park. so much grass. so many smells. bliss.");
+    }
+
+    // ---- fetch: the kid lobs the ball into the meadow ×3; you bring it back ----
+    if (!g.tasks.fetch.done) {
+      const kid = NPCS.kid;
+      const ball = g.items.find((i) => i.kind === "ball");
+      if (ball) {
+        if (D4.throwState === "idle" && !ball.held) {
+          D4.throwT -= dt;
+          if (D4.throwT <= 0) {
+            D4.throwState = "flying";
+            D4.throwTarget = [1240 + Math.random() * 320, 2280 + Math.random() * 280];
+            kid.dir = 1;
+            say(kid, ["fetch! go on!", "again! good girl!", "last one — go!"][D4.fetchCount] || "fetch!", 1.8);
+            if (AudioKit.poke) AudioKit.poke(0.4);
+          }
+        } else if (D4.throwState === "flying" && !ball.held) {
+          const [tx, ty] = D4.throwTarget;
+          const dx = tx - ball.x, dy = ty - ball.y, d = Math.hypot(dx, dy);
+          if (d > 8) { ball.x += (dx / d) * 620 * dt; ball.y += (dy / d) * 620 * dt; }
+          else { D4.throwState = "waiting"; }
+        }
+        // brought back to the kid (works whether caught mid-air or on the ground)
+        if (D4.throwState !== "idle" && C.carrying === "ball" &&
+            Math.hypot(C.x - kid.x, C.y - kid.y) < 120) {
+          g.takeCarried();
+          D4.fetchCount++;
+          g.spawnHearts(kid.x, kid.y - 70, 3);
+          if (D4.fetchCount >= 3) {
+            kid.happy = true;
+            say(kid, "you're the BEST at fetch", 2.4, true);
+            if (AudioKit.hearts) AudioKit.hearts();
+            g.completeTask("fetch");
+            g.banner("fetch: completed. three times. the rules were honoured.");
+          } else {
+            D4.throwState = "idle"; D4.throwT = 0.7;
+            g.dropItem("ball", kid.x, kid.y + 8);   // fresh ball, ready to throw
+          }
+        }
+      }
+    }
+
+    // ---- wade: stand in the shallows a couple of seconds ----
+    if (!g.tasks.wade.done) {
+      if (g.wading) {
+        D4.wadeT += dt;
+        if (D4.wadeT >= 2) {
+          g.completeTask("wade");
+          if (AudioKit.splash) AudioKit.splash();
+          g.spawnHearts(C.x, C.y - 50, 4);
+          g.banner("water: tested. verdict — wet. a thorough, professional inspection.");
+        }
+      } else {
+        D4.wadeT = Math.max(0, D4.wadeT - dt * 0.5);
+      }
+    }
+
+    // ---- glasses: sniff them out of the reeds, carry them back to the old man ----
+    if (!g.tasks.glasses.done && C.carrying === "glassesItem" &&
+        near(D4POS.oldMan[0], D4POS.oldMan[1], 110)) {
+      g.takeCarried();
+      say(NPCS.oldMan, "my glasses! oh, well FOUND. good dog.", 3.2, true);
+      if (AudioKit.hearts) AudioKit.hearts();
+      g.spawnHearts(C.x, C.y - 60, 6);
+      g.completeTask("glasses");
+    }
+  },
+  onBark(g) {
+    const C = g.charlie;
+    // sausage: a woof from the FAR side turns the awake picnicker's head for a
+    // few seconds. that's your window. (too close and they never look away.)
+    if (!g.tasks.sausage.done) {
+      const pa = NPCS.picnicA;
+      if (Math.hypot(C.x - pa.x, C.y - pa.y) > 120) {
+        pa.distractT = 3;
+        pa.lookX = C.x;
+        say(pa, "hm? what was that?", 1.8);
+      }
+    }
+  },
+
+  onGrab(g, kind) {
+    if (kind !== "sausage") return;
+    const pa = NPCS.picnicA;
+    if (pa.distractT > 0) {
+      // they're looking the other way — clean getaway
+      say(pa, "…my sausage? MY sausage—", 2, true);
+      if (AudioKit.munch) AudioKit.munch();
+      g.spawnHearts(g.charlie.x, g.charlie.y - 60, 5);
+      g.completeTask("sausage");
+      g.banner("the picnic sausage: acquired. via cunning. and a decoy woof.");
+    } else {
+      // caught red-pawed — tut, and the sausage goes back on the blanket
+      say(pa, "oi! that's OURS, madam.", 2.2, true);
+      if (AudioKit.poke) AudioKit.poke(0.5);
+      g.takeCarried();
+      g.dropItem("sausage", D4POS.sausage[0], D4POS.sausage[1]);
+    }
+  },
+
+  // wet from the pond, then shaking off next to someone: that IS the task.
+  onShake(g, npc) {
+    if (!g.tasks.shake.done) {
+      g.completeTask("shake");
+      g.spawnHearts(npc.x, npc.y - 60, 4);
+      g.banner("shook dry. entirely by accident. they'll dry off. eventually.");
+    } else {
+      g.spawnHearts(npc.x, npc.y - 60, 3);
+    }
+  },
+
+  onTaskDone(g, id) {},
+
+  courage: {
+    // ducks: stand on the north bank and be brave while they bob and judge you.
+    // (centres are 1000px+ from the goose, so the two zones never overlap.)
+    ducks: {
+      label: "the ducks are RIGHT THERE. be brave…",
+      active: (g) => !g.tasks.ducks.done &&
+        Math.hypot(g.charlie.x - D4POS.duckShore[0], g.charlie.y - D4POS.duckShore[1]) < 150,
+      inside: (g) => Math.hypot(g.charlie.x - D4POS.duckShore[0], g.charlie.y - D4POS.duckShore[1]) < 130,
+      rate: 1 / 4,
+      onDone: (g) => {
+        for (const d of d4Ducks()) if (AudioKit.quack) AudioKit.quack();
+        g.completeTask("ducks");
+        say(NPCS.oldMan, "they're only ducks, love.", 2.4);
+        g.banner("you were brave about the ducks. they remain unimpressed.");
+      },
+    },
+
+    // goose2: hold your ground while the horrible goose HONKs directly at you.
+    // it eventually gives a tiny, grudging nod. one professional to another.
+    goose2: {
+      label: "hold your ground. do not blink first…",
+      active: (g) => !g.tasks.goose2.done &&
+        NPCS.gooseD4.active &&
+        Math.hypot(g.charlie.x - NPCS.gooseD4.x, g.charlie.y - NPCS.gooseD4.y) < 175,
+      inside: (g) => Math.hypot(g.charlie.x - NPCS.gooseD4.x, g.charlie.y - NPCS.gooseD4.y) < 150,
+      rate: 1 / 4,
+      onDone: (g) => {
+        const goose = NPCS.gooseD4;
+        goose.nodded = true; goose.honking = false; goose.menacing = false;
+        say(goose, "…hm. one professional to another.", 3.4, true);
+        if (AudioKit.hearts) AudioKit.hearts();
+        g.completeTask("goose2");
+        g.banner("the goose nodded. you have earned the goose's respect. terrifying.");
+      },
+    },
+  },
+
+  scents: [
+    // the old man's glasses: a trail from his bench off into the reeds
+    {
+      id: "glasses",
+      activeWhen: (g) => !g.tasks.glasses.done && g.charlie.carrying !== "glassesItem",
+      points: [[520, 2110], [640, 2190], [780, 2270], [910, 2340], [1010, 2388]],
+    },
+  ],
+});
+
+// ---- day-4 NPCs, created up front (inert / off-screen until the day begins) ----
+// all default to active:false, so they draw & think only once onEnter wakes them.
+
+// the old man on the pond bench — squinting until his glasses come home
+addNPC("oldMan", {
+  active: false, bubbleY: 118,
+  spec: { shirt: "#7f8a72", pants: "#5a5148", hair: "#cfc7bd", elderly: true },
+});
+
+// the awake picnicker: guards the sausage, but a far-off woof turns their head
+addNPC("picnicA", {
+  active: false, bubbleY: 112, distractT: 0, lookX: 0,
+  spec: { shirt: "#c98a5a", pants: "#5a6a7a", hair: "#4a3a28" },
+  update: (dt, t, g) => {
+    const n = NPCS.picnicA, C = g.charlie;
+    if (G.chapter !== 4) return;
+    if (n.distractT > 0) { n.distractT -= dt; n.dir = n.lookX > n.x ? 1 : -1; }
+    else if (Math.hypot(C.x - n.x, C.y - n.y) < 240) { n.dir = C.x > n.x ? 1 : -1; }
+  },
+});
+
+// the snoozing picnicker: does absolutely nothing, gloriously
+addNPC("picnicB", {
+  active: false, bubbleY: 108, snoreT: 2,
+  spec: { shirt: "#8a7ab0", pants: "#6a5c4a", hairStyle: "bun", hair: "#5a4230" },
+  update: (dt, t, g) => {
+    const n = NPCS.picnicB;
+    if (G.chapter !== 4) return;
+    n.snoreT -= dt;
+    if (n.snoreT <= 0) { n.snoreT = 4 + Math.random() * 3; say(n, "zzz…", 2.2); if (AudioKit.snore) AudioKit.snore(); }
+  },
+});
+
+// the squirrel: bolts for the oak the instant Charlie gets close, then scolds
+addNPC("squirrel", {
+  active: false, kind: "squirrel", bubbleY: 44, atOak: false, spooked: false, bounding: false,
+  update: (dt, t, g) => {
+    const n = NPCS.squirrel, C = g.charlie;
+    if (G.chapter !== 4 || n.atOak) { if (n.atOak) n.bounding = false; return; }
+    const dC = Math.hypot(C.x - n.x, C.y - n.y);
+    if (n.spooked || dC < 150) {
+      n.spooked = true; n.bounding = true;
+      const d = stepToward(n, D4POS.oak[0], D4POS.oak[1] + 20, 320, dt);
+      if (d < 40) {
+        n.atOak = true; n.bounding = false; n.x = D4POS.oak[0]; n.y = D4POS.oak[1] + 20; n.dir = 1;
+        say(n, "CHK-CHK-CHK!!", 2.6, true);
+        if (!g.tasks.squirrel.done) {
+          g.completeTask("squirrel");
+          g.spawnHearts(n.x, n.y - 40, 3);
+          g.banner("the squirrel is safely up its tree. it is livid. you're welcome.");
+        }
+      }
+    } else n.bounding = false;
+  },
+});
+
+// the four ducks — drift on the north water, quack when Charlie's about
+function d4DuckUpdate(n, dt, g) {
+  if (G.chapter !== 4) return;
+  n.swimming = true;
+  n.wanderT = (n.wanderT || 0) - dt;
+  if (n.wanderT <= 0) { n.wanderT = 2 + Math.random() * 3; n.tx = 960 + Math.random() * 90; n.ty = 2070 + Math.random() * 60; }
+  stepToward(n, n.tx != null ? n.tx : n.x, n.ty != null ? n.ty : n.y, 14, dt);
+  n.quackT = (n.quackT || 0) - dt;
+  if (n.quackT <= 0) {
+    n.quackT = 3 + Math.random() * 4;
+    if (Math.hypot(g.charlie.x - n.x, g.charlie.y - n.y) < 520 && AudioKit.quack) AudioKit.quack();
+  }
+}
+addNPC("duck1", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck1, dt, g) });
+addNPC("duck2", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck2, dt, g) });
+addNPC("duck3", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck3, dt, g) });
+addNPC("duck4", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck4, dt, g) });
+
+// THE GOOSE — south-shore patrol, HONKs when Charlie's close, nods once bested
+function d4goosePatrol(n, dt) {
+  n.patT = (n.patT || 0) - dt;
+  if (n.patT <= 0) { n.patT = 2 + Math.random() * 2.5; n.tx = 580 + Math.random() * 90; }
+  stepToward(n, n.tx != null ? n.tx : D4POS.goose[0], D4POS.goose[1], 24, dt);
+}
+addNPC("gooseD4", {
+  active: false, kind: "goose", bubbleY: 70, state: "patrol",
+  menacing: true, honking: false, nodded: false, honkT: 0, patT: 0,
+  update: (dt, t, g) => {
+    const n = NPCS.gooseD4, C = g.charlie;
+    if (G.chapter !== 4) return;
+    if (n.nodded) { n.menacing = false; n.honking = false; d4goosePatrol(n, dt); return; }
+    n.menacing = true;
+    const dC = Math.hypot(C.x - n.x, C.y - n.y);
+    if (dC < 220) {
+      n.dir = C.x > n.x ? 1 : -1;
+      n.honkT -= dt; n.honking = n.honkT > -0.4;
+      if (n.honkT <= 0) { n.honkT = 1.4 + Math.random(); if (AudioKit.HONK) AudioKit.HONK(); }
+    } else { n.honking = false; d4goosePatrol(n, dt); }
+  },
+});
