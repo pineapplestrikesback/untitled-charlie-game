@@ -37,6 +37,15 @@
 
   <div id="banner" class="hidden"></div>
 
+  <div id="letterbox"><div class="bar top"></div><div class="bar bottom"></div></div>
+
+  <div id="daycard" class="hidden">
+    <div class="daycard-inner">
+      <div class="daycard-title"></div>
+      <div class="daycard-sub"></div>
+    </div>
+  </div>
+
   <div id="courage" class="hidden">
     <div class="courage-label">be brave…</div>
     <div class="courage-track"><div id="courage-fill"></div></div>
@@ -47,7 +56,8 @@
       <h1>Untitled<br>Charlie Game</h1>
       <p class="subtitle">it is a lovely morning in the garden,<br>and you are a very good dog.</p>
       <p class="press">press any key</p>
-      <p class="controls">WASD / arrows — move · SPACE — bark · E — grab · TAB — to-do list · SHIFT — zoomies</p>
+      <div id="title-buttons" class="hidden"></div>
+      <p class="controls">WASD / arrows — move · SPACE — bark · E — grab · Q — sniff · TAB — to-do list · SHIFT — zoomies</p>
     </div>
   </div>
 
@@ -63,6 +73,7 @@
     <div id="joy" class="hidden"><div id="joy-knob"></div></div>
     <div id="touch-buttons">
       <button id="btn-todo" aria-label="to-do list">📝</button>
+      <button id="btn-sniff" aria-label="sniff">👃</button>
       <button id="btn-grab" aria-label="grab">✋</button>
       <button id="btn-bark" aria-label="bark">WOOF!</button>
     </div>
@@ -72,7 +83,14 @@
 <script src="js/audio.js"></script>
 <script src="js/sprites.js"></script>
 <script src="js/world.js"></script>
+<script src="js/ambience.js"></script>
 <script src="js/npcs.js"></script>
+<script src="js/cutscene.js"></script>
+<script src="js/save.js"></script>
+<script src="js/chapters.js"></script>
+<script src="js/chapters/day1.js"></script>
+<script src="js/chapters/day2.js"></script>
+<script src="js/chapters/day3.js"></script>
 <script src="js/tasks.js"></script>
 <script src="js/main.js"></script>
 </body>

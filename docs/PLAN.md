@@ -39,6 +39,8 @@ tone check (reads funny, canon-true); no cross-day id collisions.
 - Final review workflow: parallel reviewers over the whole diff (correctness,
   performance, save-integrity, tone/canon) with adversarial verify; fixes applied.
 - README + og description updates; bones count; ending stats.
+- Post-game save UX: after the Day-7 ending, mark the save finished — title
+  should stop offering a dead "continue" (chips + new game instead).
 **Gate:** clean full run, no console errors, save/restore mid-day works, deploy.
 
 ## Phase 5 — Ship

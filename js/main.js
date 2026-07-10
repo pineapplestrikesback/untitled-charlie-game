@@ -6,12 +6,13 @@
 
   const G = {
     state: "title", // title | play | ending
-    act: 1,
+    chapter: 1,     // current day (1..7). G.act is a legacy alias, see below.
     playT: 0,
+    dayT: 0,        // seconds since the current day started
     charlie: {
       x: 460, y: 880, dir: 1, walk: 0,
       barking: 0, fear: 0, proud: 0, carrying: null,
-      idleT: 0,
+      idleT: 0, wet: 0, hat: null, lying: false,
     },
     items: [],
     particles: [],
@@ -22,18 +23,29 @@
     tasks: {},
     todoOpen: false,
     bannerT: 0,
+    bones: new Set(),   // ids of bones dug up
+    dug: new Set(),     // ids of non-bone dig spots already opened (runtime only)
+    fearT: 0,           // this-frame fear accumulator (chapters call addFear)
+    advanceT: -1,       // >0 counts down to the day-complete auto-advance
+    sniffing: false,
+    touchSniff: false,
+    cardUp: false,      // day title card on screen
+    dig: null,          // { t, spot } while digging
+    cutscene: { active: false },
+    thunderT: 0,
+    viewW: 0, viewH: 0,
   };
   window.G = G; // for curious consoles
+  // legacy alias: old code (npcs.js, etc.) reads g.act; it just means the day.
+  Object.defineProperty(G, "act", { get() { return G.chapter; }, configurable: true });
+
+  const inputBlocked = () => G.cutscene.active || G.cardUp || !!G.dig;
 
   initTasks(G);
+  Chapters.boot();
 
-  // starting items
+  // ---------------- game API used by npcs/tasks/chapters ----------------
   const spawnItem = (kind, x, y) => G.items.push({ kind, x, y, held: false });
-  spawnItem("chicken", 946, 446);
-  spawnItem("trowel", 962, 1012);
-  spawnItem("ball", 2302, 1072);
-
-  // ---------------- game API used by npcs/tasks ----------------
   G.dropItem = (kind, x, y) => spawnItem(kind, x, y);
   G.removeItem = (it) => { G.items = G.items.filter((i) => i !== it); };
   G.itemAt = (kind, x, y, r) =>
@@ -42,6 +54,7 @@
     G.items = G.items.filter((i) => !i.held);
     G.charlie.carrying = null;
   };
+  G.addFear = (v) => { if (v > G.fearT) G.fearT = v; };
 
   G.spawnHearts = (x, y, n, glyph = "♥") => {
     for (let i = 0; i < n; i++) {
@@ -71,11 +84,15 @@
     if (!task || task.done) return;
     task.done = true;
     AudioKit.taskDone();
-    const def = TASK_DEFS[task.act].tasks.find(([tid]) => tid === id);
+    const def = TASK_DEFS[task.act] && TASK_DEFS[task.act].tasks.find(([tid]) => tid === id);
     if (def) G.banner(`<span class="strike">${def[1]}</span> &nbsp;✓`);
     G.charlie.proud = Math.max(G.charlie.proud, 2.5);
     renderTodo();
-    checkActTransitions();
+    const ch = Chapters.current();
+    if (ch && ch.onTaskDone) ch.onTaskDone(G, id);
+    Save.write(G);
+    // when the whole day's list is ticked off, drift into the next day
+    if (G.state === "play" && chapterComplete(G, G.chapter)) G.advanceT = 0.8;
   };
 
   G.startEnding = () => {
@@ -86,47 +103,34 @@
     setTimeout(showEnding, 900);
   };
 
-  function checkActTransitions() {
-    if (G.act === 1 && actComplete(G, 1)) {
-      G.act = 2;
-      World.gateOpen = true;
-      AudioKit.fanfare();
-      G.banner("garden: done. the gate is open! →");
-      openTodo(3);
-    } else if (G.act === 2 && G.tasks.ball.done && G.tasks.icecream.done &&
-               G.tasks.tinydog2.done && NPCS.man.state !== "toVet") {
-      NPCS.man.state = "toVet"; NPCS.man.wp = 0;
-      NPCS.lady.state = "toVet"; NPCS.lady.wp = 0;
-      say(NPCS.man, "Charlie! come! v-e-t time", 3);
-      G.banner("your humans are heading somewhere… follow them");
-    }
-    if (G.act === 2 && G.tasks.govet.done) {
-      G.act = 3;
-      G.banner("deep breath. you are a brave doggy.");
-      openTodo(3);
-    }
-  }
+  // let chapters.js poke the to-do UI (they live outside this closure)
+  G.renderTodo = () => renderTodo();
+  G.openTodo = (s) => openTodo(s);
+  G.toggleTodo = (f) => toggleTodo(f);
 
   // ---------------- input ----------------
   const keys = {};
   window.addEventListener("keydown", (e) => {
     if (["Tab", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key))
       e.preventDefault();
-    if (G.state === "title") { startGame(); return; }
+    if (G.state === "title") { titleKey(); return; }
     if (G.state === "ending") {
       if (e.key.toLowerCase() === "r") location.reload();
       return;
     }
     if (e.repeat) return;
     keys[e.key.toLowerCase()] = true;
+    if (G.cutscene.active) { Cutscene.skip(); return; }
+    if (G.cardUp) return;
     if (e.key === "Tab") toggleTodo();
     if (e.key === " ") bark();
     if (e.key.toLowerCase() === "e") grabOrDrop();
   });
   window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener("pointerdown", () => {
-    if (G.state === "title") startGame();
-    else if (G.state === "ending" && G.endShownAt && performance.now() - G.endShownAt > 1500)
+    if (G.state === "title") { if (!Save.has()) newGame(); return; }
+    if (G.state === "play" && G.cutscene.active) { Cutscene.skip(); return; }
+    if (G.state === "ending" && G.endShownAt && performance.now() - G.endShownAt > 1500)
       location.reload();
   });
 
@@ -139,7 +143,7 @@
     document.getElementById("todo-hint").classList.add("hidden");
     document.querySelector("#title-screen .press").textContent = "tap to start";
     document.querySelector("#title-screen .controls").textContent =
-      "drag — move · WOOF! — bark · ✋ — grab · 📝 — to-do list";
+      "drag — move · WOOF! — bark · ✋ — grab · 👃 — sniff · 📝 — to-do list";
     document.getElementById("ending-restart").textContent = "tap to play again";
 
     const joy = document.getElementById("joy");
@@ -148,11 +152,12 @@
 
     canvas.addEventListener("touchstart", (e) => {
       e.preventDefault();
-      if (G.state === "title") { startGame(); return; }
+      if (G.state === "title") { if (!Save.has()) newGame(); return; }
       if (G.state === "ending") {
         if (G.endShownAt && performance.now() - G.endShownAt > 1500) location.reload();
         return;
       }
+      if (G.state === "play" && G.cutscene.active) { Cutscene.skip(); return; }
       if (G.touch.id !== null) return;
       const t = e.changedTouches[0];
       G.touch.id = t.identifier;
@@ -192,38 +197,143 @@
       document.getElementById(id).addEventListener("touchstart", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (G.state === "title") { startGame(); return; }
-        if (G.state === "play") fn();
+        if (G.state === "play" && !inputBlocked()) fn();
       }, { passive: false });
     };
     bindBtn("btn-bark", bark);
     bindBtn("btn-grab", grabOrDrop);
     bindBtn("btn-todo", toggleTodo);
+
+    // sniff is a hold button, not a tap
+    const sniffBtn = document.getElementById("btn-sniff");
+    const sniffOn = (e) => { e.preventDefault(); e.stopPropagation(); G.touchSniff = true; sniffBtn.classList.add("on"); };
+    const sniffOff = (e) => { G.touchSniff = false; sniffBtn.classList.remove("on"); };
+    sniffBtn.addEventListener("touchstart", sniffOn, { passive: false });
+    sniffBtn.addEventListener("touchend", sniffOff);
+    sniffBtn.addEventListener("touchcancel", sniffOff);
   }
 
-  function startGame() {
+  // ---------------- title screen ----------------
+  const daySpawn = (n) => ({ 1: { x: 460, y: 880 }, 2: { x: 1700, y: 900 }, 3: { x: 1700, y: 900 } }[n] || { x: 460, y: 880 });
+
+  function hideTitle() { document.getElementById("title-screen").classList.add("hidden"); }
+
+  function mkBtn(label, cls, fn) {
+    const b = document.createElement("button");
+    b.className = "tbtn" + (cls ? " " + cls : "");
+    b.textContent = label;
+    b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+    return b;
+  }
+
+  function setupTitle() {
+    const tb = document.getElementById("title-buttons");
+    const press = document.querySelector("#title-screen .press");
+    tb.innerHTML = "";
+    if (!Save.has()) { tb.classList.add("hidden"); return; }
+    const d = Save.read();
+    press.textContent = isTouch ? "tap to continue" : "press any key to continue";
+    tb.classList.remove("hidden");
+    tb.appendChild(mkBtn("▶ continue (day " + d.chapter + ")", "primary", continueGame));
+    tb.appendChild(mkBtn("＋ new game", "small", newGame));
+    if (d.chapter > 1) {
+      const chips = document.createElement("div");
+      chips.className = "chips";
+      for (let day = 1; day < d.chapter; day++) chips.appendChild(mkBtn("day " + day, "small", () => replayDay(day)));
+      tb.appendChild(chips);
+    }
+  }
+
+  function titleKey() { if (Save.has()) continueGame(); else newGame(); }
+
+  function resetCharlie(x, y) {
+    const C = G.charlie;
+    C.x = x; C.y = y; C.dir = 1; C.carrying = null;
+    C.fear = 0; C.proud = 0; C.wet = 0; C.lying = false; C.barking = 0;
+  }
+
+  function setFlags(gate, park, market, party) {
+    World.gateOpen = gate; World.vetDoorOpen = false;
+    World.parkGateOpen = park; World.marketGateOpen = market; World.partyMode = party;
+  }
+
+  function newGame() {
     AudioKit.ensure();
-    document.getElementById("title-screen").classList.add("hidden");
+    Save.clear();
+    hideTitle();
     G.state = "play";
-    renderTodo();
-    openTodo(4);
+    initTasks(G);
+    G.items = []; G.bones = new Set(); G.dug = new Set();
+    G.charlie.hat = null;
+    resetCharlie(460, 880);
+    setFlags(false, false, false, false);
+    Chapters.start(1);
+  }
+
+  function continueGame() {
+    AudioKit.ensure();
+    const d = Save.read();
+    if (!d) { newGame(); return; }
+    hideTitle();
+    G.state = "play";
+    initTasks(G);
+    for (const id in d.tasks) if (G.tasks[id]) G.tasks[id].done = !!d.tasks[id];
+    G.bones = new Set(d.bones || []);
+    G.dug = new Set(d.bones || []); // found bones' mounds stay filled in
+    G.items = [];
+    const f = d.flags || {};
+    setFlags(!!f.gateOpen, !!f.parkGateOpen, !!f.marketGateOpen, !!f.partyMode);
+    World.vetDoorOpen = !!f.vetDoorOpen;
+    const sp = (d.charlie && typeof d.charlie.x === "number") ? d.charlie : daySpawn(d.chapter);
+    resetCharlie(sp.x, sp.y);
+    G.charlie.hat = f.partyMode ? "party" : null;
+    Chapters.start(d.chapter, { restored: true });
+    // If we're continuing INTO an already-finished day — tab closed during the
+    // outro, or the last available day was completed — the usual auto-advance
+    // (armed only in completeTask) never fires on restore, and Charlie would be
+    // stranded on a done day with nowhere to go. Re-arm it here. On the final
+    // day this rolls straight into the ending. Wait out the title card first.
+    if (G.state === "play" && chapterComplete(G, d.chapter)) G.advanceT = 3.0;
+  }
+
+  function replayDay(n) {
+    AudioKit.ensure();
+    hideTitle();
+    G.state = "play";
+    initTasks(G);
+    // days before n stay done; day n onward start fresh (bones are kept)
+    for (const id in TASK_DEFS)
+      if (+id < n) for (const [tid] of TASK_DEFS[id].tasks) if (G.tasks[tid]) G.tasks[tid].done = true;
+    const saved = Save.read();
+    G.bones = new Set((saved && saved.bones) || []);
+    G.dug = new Set((saved && saved.bones) || []);
+    G.items = [];
+    G.charlie.hat = null;
+    setFlags(n >= 2, n >= 4, n >= 5, false);
+    const sp = daySpawn(n);
+    resetCharlie(sp.x, sp.y);
+    Chapters.start(n);
   }
 
   // ---------------- bark ----------------
   function bark() {
+    if (inputBlocked()) return;
     const C = G.charlie;
     if (C.barking > 0) return;
     C.barking = 0.28;
     AudioKit.bark(true);
     G.barkRings.push({ x: C.x + C.dir * 40, y: C.y - 46, r: 12, alpha: 0.9 });
     handleBark(G);
+    const ch = Chapters.current();
+    if (ch && ch.onBark) ch.onBark(G);
     // barking at scary things helps. obviously.
-    if (G.courage.zoneKey && COURAGE_ZONES[G.courage.zoneKey].inside(G))
+    if (G.courage.zoneKey && COURAGE_ZONES[G.courage.zoneKey] && COURAGE_ZONES[G.courage.zoneKey].inside(G))
       G.courage.value = Math.min(1, G.courage.value + 0.07);
   }
 
-  // ---------------- grab / drop ----------------
+  // ---------------- grab / drop / dig ----------------
   function grabOrDrop() {
+    if (inputBlocked()) return;
     const C = G.charlie;
     if (C.carrying) {
       const it = G.items.find((i) => i.held);
@@ -247,24 +357,19 @@
       C.carrying = best.kind;
       AudioKit.grab();
       AudioKit.poke(0.4);
-      if (best.kind === "chicken" && !G.tasks.chicken.done && NPCS.man.state === "idle") {
-        say(NPCS.man, "HEY!! the chicken!!", 1.8, true);
-        NPCS.man.state = "chase";
-        NPCS.man.chaseT = 2.4;
-        AudioKit.startle();
-        AudioKit.poke(1);
-      }
-      if (best.kind === "biscuit") {
-        G.charlie.proud = 999; // proud the whole way home
-      }
+      const ch = Chapters.current();
+      if (ch && ch.onGrab) ch.onGrab(G, best.kind);
+      return;
     }
+    // nothing in reach? maybe there's something buried here
+    const spot = DigSpots.under(G);
+    if (spot) { G.dig = { t: 1.2, spot }; (AudioKit.dig || AudioKit.grab)(); }
   }
 
   // ---------------- collision ----------------
   function dynamicColliders() {
     const cols = [];
-    if (!World.gateOpen) cols.push({ x: 1231, y: GATE.y1 - 14, w: 18, h: GATE.y2 - GATE.y1 + 20 });
-    if (!World.vetDoorOpen) cols.push({ x: 2614, y: 640, w: 30, h: 100 });
+    for (const g of World.gates) if (!World[g.flag]) cols.push({ x: g.x, y: g.y, w: g.w, h: g.h });
     return cols;
   }
 
@@ -290,9 +395,26 @@
   function update(dt, t) {
     if (G.state !== "play" && G.state !== "ending") return;
     G.playT += dt;
+    if (G.state === "play") G.dayT += dt;
     const C = G.charlie;
 
-    if (G.state === "play") {
+    G.sniffing = G.state === "play" && !inputBlocked() && (!!keys["q"] || G.touchSniff);
+
+    // digging locks Charlie in place for a moment, kicking up dirt
+    if (G.dig) {
+      C.movingNow = false;
+      G.dig.t -= dt;
+      if (Math.random() < dt * 26) {
+        G.particles.push({
+          x: C.x + (Math.random() - 0.5) * 30, y: C.y - 2,
+          vx: (Math.random() - 0.5) * 50, vy: -40 - Math.random() * 50,
+          life: 0.5, maxLife: 0.5, size: 9, glyph: "・", color: "#8a6038",
+        });
+      }
+      if (G.dig.t <= 0) { const spot = G.dig.spot; G.dig = null; DigSpots.finish(G, spot); }
+    }
+
+    if (G.state === "play" && !inputBlocked()) {
       // movement
       let mx = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
       let my = (keys["s"] || keys["arrowdown"] ? 1 : 0) - (keys["w"] || keys["arrowup"] ? 1 : 0);
@@ -308,13 +430,13 @@
       C.movingNow = len > 0;
       if (len > 0) {
         mx /= len; my /= len;
-        let speed = (sprint ? 350 : 225) * (1 - C.fear * 0.4);
+        let speed = (sprint ? 350 : 225) * (1 - C.fear * 0.4) * (G.sniffing ? 0.55 : 1);
         C.x += mx * speed * dt;
         C.y += my * speed * dt;
         if (mx !== 0) C.dir = mx > 0 ? 1 : -1;
         C.walk += dt * speed * 0.055;
         C.idleT = 0;
-        if (sprint && Math.random() < 0.3) {
+        if (sprint && !G.sniffing && Math.random() < 0.3) {
           G.particles.push({
             x: C.x - C.dir * 30, y: C.y, vx: -C.dir * 20, vy: -8,
             life: 0.5, maxLife: 0.5, size: 10, glyph: "・", color: "#c9bda0",
@@ -330,66 +452,68 @@
 
     C.barking = Math.max(0, C.barking - dt);
     C.proud = Math.max(0, C.proud - dt);
+    C.wet = Math.max(0, C.wet - dt / 20); // dries over ~20s
 
-    // fear: what is currently scary?
-    let fearTarget = 0;
-    const v = NPCS.vacuum;
-    if (v.active && !v.defeated) {
-      const d = Math.hypot(C.x - v.x, C.y - v.y);
-      fearTarget = Math.max(fearTarget, 1 - d / 200);
+    // fear is accumulated by chapters (addFear); recompute the target each frame
+    G.fearT = 0;
+    Ambience.update(dt, t);
+    updateNPCs(dt, t, G);
+    if (G.state === "play" && !G.cutscene.active) {
+      const ch = Chapters.current();
+      if (ch && ch.onUpdate) ch.onUpdate(G, dt, t);
     }
-    if (G.act === 3 && !G.tasks.vetdoor.done) {
-      const d = Math.hypot(C.x - 2610, C.y - 690);
-      fearTarget = Math.max(fearTarget, 1 - d / 220);
-    }
-    if (G.checkup.running) fearTarget = Math.max(fearTarget, 0.45);
-    fearTarget = Math.max(0, Math.min(1, fearTarget));
+    Cutscene.update(dt, t);
+
+    const fearTarget = Math.max(0, Math.min(1, G.fearT));
     C.fear += (fearTarget - C.fear) * Math.min(1, dt * 4);
     if (C.fear > 0.5 && Math.random() < dt * 0.7) AudioKit.whine();
 
-    // courage zones
-    let activeZone = null;
-    for (const key in COURAGE_ZONES) {
-      if (COURAGE_ZONES[key].active(G)) { activeZone = key; break; }
-    }
-    G.courage.zoneKey = activeZone;
-    if (activeZone) {
-      const z = COURAGE_ZONES[activeZone];
-      const inside = z.inside(G);
-      G.checkup.running = activeZone === "checkup" && inside;
-      if (inside && (!z.still || !C.movingNow)) {
-        G.courage.value = Math.min(1, G.courage.value + z.rate * dt);
-        if (G.courage.value >= 1) {
-          AudioKit.braveDing();
-          G.spawnHearts(C.x, C.y - 80, 6, "✦");
-          z.onDone(G);
-          G.courage.value = 0;
-        }
-      } else {
-        G.courage.value = Math.max(0, G.courage.value - dt * 0.25);
+    // courage zones (only while actually playing the day)
+    if (G.state === "play" && !G.cutscene.active) {
+      let activeZone = null;
+      for (const key in COURAGE_ZONES) {
+        if (COURAGE_ZONES[key].active(G)) { activeZone = key; break; }
       }
-      const el = document.getElementById("courage");
-      if (inside) {
-        el.classList.remove("hidden");
-        el.querySelector(".courage-label").textContent = z.label;
-        document.getElementById("courage-fill").style.width = `${G.courage.value * 100}%`;
-      } else el.classList.add("hidden");
+      G.courage.zoneKey = activeZone;
+      if (activeZone) {
+        const z = COURAGE_ZONES[activeZone];
+        const inside = z.inside(G);
+        G.checkup.running = activeZone === "checkup" && inside;
+        // temptation zones fail if you grab the very thing you're resisting
+        if (z.temptation && z.guardItem && C.carrying === z.guardItem) {
+          G.courage.value = 0;
+          G.banner(z.failText || "…you ate it. it's fine. she's still a good girl.");
+        } else if (inside && (!z.still || !C.movingNow)) {
+          G.courage.value = Math.min(1, G.courage.value + z.rate * dt);
+          if (G.courage.value >= 1) {
+            AudioKit.braveDing();
+            G.spawnHearts(C.x, C.y - 80, 6, "✦");
+            z.onDone(G);
+            G.courage.value = 0;
+          }
+        } else {
+          G.courage.value = Math.max(0, G.courage.value - dt * 0.25);
+        }
+        const el = document.getElementById("courage");
+        if (inside) {
+          el.classList.remove("hidden");
+          el.querySelector(".courage-label").textContent = z.label;
+          document.getElementById("courage-fill").style.width = `${G.courage.value * 100}%`;
+        } else el.classList.add("hidden");
+      } else {
+        G.checkup.running = false;
+        document.getElementById("courage").classList.add("hidden");
+      }
     } else {
       G.checkup.running = false;
       document.getElementById("courage").classList.add("hidden");
     }
 
-    // postman shows up a little while into the morning
-    const pm = NPCS.postman;
-    if (G.act === 1 && !pm.everActive && (G.playT > 16 || doneCount(1) >= 2)) {
-      pm.everActive = true;
-      pm.active = true;
-      pm.state = "arrive";
-      pm.x = 1256; pm.y = 688;
+    // day complete → drift into the next day after the last jingle
+    if (G.advanceT > 0) {
+      G.advanceT -= dt;
+      if (G.advanceT <= 0) { G.advanceT = -1; Chapters.advance(); }
     }
-
-    updateNPCs(dt, t, G);
-    if (G.state === "play") checkTaskZones(G, dt);
 
     // held item follows the mouth (drawn there, keep coords roughly synced)
     const held = G.items.find((i) => i.held);
@@ -417,31 +541,32 @@
       if (G.todoAutoT <= 0 && G.todoOpen) toggleTodo(false);
     }
 
-    // camera
-    const viewW = canvas.clientWidth / G.cam.zoom;
-    const viewH = canvas.clientHeight / G.cam.zoom;
-    const tx = Math.max(0, Math.min(World.width - viewW, C.x - viewW / 2));
-    const ty = Math.max(0, Math.min(World.height - viewH, C.y - viewH / 2));
-    G.cam.x += (tx - G.cam.x) * Math.min(1, dt * 5);
-    G.cam.y += (ty - G.cam.y) * Math.min(1, dt * 5);
-  }
-
-  function doneCount(act) {
-    return TASK_DEFS[act].tasks.filter(([id]) => G.tasks[id].done).length;
+    // camera — follows Charlie, unless a cutscene has taken the reins
+    G.viewW = canvas.clientWidth / G.cam.zoom;
+    G.viewH = canvas.clientHeight / G.cam.zoom;
+    if (!G.cutscene.active) {
+      const tx = Math.max(0, Math.min(World.width - G.viewW, C.x - G.viewW / 2));
+      const ty = Math.max(0, Math.min(World.height - G.viewH, C.y - G.viewH / 2));
+      G.cam.x += (tx - G.cam.x) * Math.min(1, dt * 5);
+      G.cam.y += (ty - G.cam.y) * Math.min(1, dt * 5);
+    }
   }
 
   // ---------------- todo UI ----------------
   function renderTodo() {
     const list = document.getElementById("todo-list");
-    const def = TASK_DEFS[G.act];
+    const def = TASK_DEFS[G.chapter];
+    if (!def) return;
     document.getElementById("todo-title").textContent = def.title;
     list.innerHTML = "";
     for (const [id, text] of def.tasks) {
       const li = document.createElement("li");
       li.textContent = text;
-      if (G.tasks[id].done) li.classList.add("done");
+      if (G.tasks[id] && G.tasks[id].done) li.classList.add("done");
       list.appendChild(li);
     }
+    const foot = document.querySelector(".todo-foot");
+    if (foot) foot.textContent = `🦴 ${G.bones.size}/14   ·   — Charlie 🐾`;
   }
 
   function toggleTodo(force) {
@@ -464,6 +589,8 @@
       "she was helpful. mostly.",
       "she was scared — and she powered through anyway.",
       "she got the biscuit. she earned the biscuit.",
+      "",
+      `bones found: ${G.bones.size}/14`,
       "",
       "for Charlie 🐾",
       "defender of the house, connoisseur of chicken and ice cream,",
@@ -499,6 +626,8 @@
     ctx.translate(-G.cam.x, -G.cam.y);
 
     drawGround(ctx, t);
+    Scents.draw(ctx, t, G);
+    DigSpots.draw(ctx, t, G);
 
     // y-sorted drawing: props + npcs + items + charlie
     const drawables = [];
@@ -523,6 +652,10 @@
           proud: C.proud > 0 && C.fear < 0.3,
           sitting,
           pant: C.idleT > 3,
+          sniff: G.sniffing || !!G.dig,
+          wet: C.wet,
+          hat: C.hat,
+          lying: C.lying,
         });
         if (C.barking > 0.1)
           drawBubble(c, C.x + C.dir * 30, C.y - 96, "WOOF!!", { big: true });
@@ -551,16 +684,22 @@
       ctx.restore();
     }
 
-    // gate hint arrow
-    if (G.act === 2 && !G.tasks.govet.done && C.x < 1200) {
+    // gate hint arrow (day two: the street is that way)
+    if (G.chapter === 2 && !chapterComplete(G, 2) && C.x < 1200) {
       ctx.fillStyle = "rgba(253, 248, 236, 0.9)";
       ctx.font = "bold 30px 'Avenir Next', sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("→", 1210, 600 + Math.sin(t * 3) * 6);
     }
 
-    // fear vignette
+    // in-world ambience (rain splashes, fireflies… Phase 2)
+    Ambience.drawWorld(ctx, t, G.cam);
+
+    // screen-space overlays
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    Ambience.drawOverlay(ctx, canvas, t);
+
+    // fear vignette
     if (C.fear > 0.05) {
       const g2 = ctx.createRadialGradient(
         canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) * 0.3,
@@ -572,6 +711,24 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
   }
+
+  // ---------------- debug helpers (harmless in prod) ----------------
+  G.debug = {
+    goDay(n) {
+      for (const id in TASK_DEFS)
+        for (const [tid] of TASK_DEFS[id].tasks)
+          if (G.tasks[tid]) G.tasks[tid].done = +id < n;
+      setFlags(n >= 2, n >= 4, n >= 5, false);
+      G.items = [];
+      const sp = daySpawn(n);
+      resetCharlie(sp.x, sp.y);
+      G.state = "play";
+      hideTitle();
+      Chapters.start(n);
+    },
+    done(id) { G.completeTask(id); },
+    give(kind) { spawnItem(kind, G.charlie.x + G.charlie.dir * 40, G.charlie.y - 4); },
+  };
 
   // ---------------- loop ----------------
   // rAF when visible; timer fallback when the tab is hidden/throttled
@@ -589,8 +746,9 @@
     else requestAnimationFrame(frame);
   }
   document.addEventListener("visibilitychange", () => {
-    // wake the rAF chain promptly when we become visible again
     if (!document.hidden) last = performance.now();
   });
+
+  setupTitle();
   scheduleFrame();
 })();

@@ -72,6 +72,69 @@ const NPCS = {
   }, { greeted: false }),
 };
 
+// chapters place their own NPCs (ducks, geese, a horrible goose…) with this.
+// kind drives the default draw/behaviour; a per-npc draw/update override wins.
+function addNPC(key, npc) {
+  NPCS[key] = Object.assign({
+    x: 0, y: 0, dir: 1, walk: 0, moving: false,
+    state: "idle", timer: 0, bubble: null, bubbleT: 0, active: true,
+  }, npc);
+  return NPCS[key];
+}
+
+// The existing cast keep their bespoke looks as per-npc draw overrides, so the
+// draw loop below can stay data-driven. (Visuals are byte-for-byte the same.)
+NPCS.lady.bubbleY = 110;
+NPCS.lady.draw = (ctx, l, t) => {
+  const kneel = l.state === "idle";
+  ctx.save();
+  if (kneel) { ctx.translate(l.x, l.y); ctx.scale(1, 0.82); ctx.translate(-l.x, -l.y); }
+  drawHuman(ctx, l.x, l.y, l.dir, t, l.spec, { walk: l.moving ? l.walk : 0 });
+  ctx.restore();
+};
+
+NPCS.postman.draw = (ctx, pm, t) => {
+  drawHuman(ctx, pm.x, pm.y, pm.dir, t, pm.spec, { walk: pm.moving || pm.state === "flee" ? pm.walk : 0 });
+  ctx.save();
+  ctx.translate(pm.x, pm.y);
+  ctx.scale(pm.dir, 1);
+  ctx.fillStyle = "#c89a62";
+  rr(ctx, -26, -58, 18, 22, 5);
+  ctx.fill();
+  ctx.restore();
+};
+
+NPCS.tinydog.bubbleY = 46;
+NPCS.tinydog.draw = (ctx, td, t) => {
+  drawTinyDog(ctx, td.x, td.y, td.dir, t, {
+    walk: td.walk, yapping: td.state === "idle" || td.state === "street",
+  });
+};
+
+NPCS.vacuum.draw = (ctx, v, t) => {
+  drawVacuum(ctx, v.x, v.y, t, { active: v.active && !v.defeated });
+  if (v.state === "docked") {
+    ctx.fillStyle = "rgba(74,66,56,0.5)";
+    ctx.font = "12px 'Avenir Next', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("zzz", v.x, v.y - 34);
+  }
+};
+
+NPCS.vendor.draw = (ctx, vd, t) =>
+  drawHuman(ctx, vd.x, vd.y, vd.dir, t, vd.spec, { armsUp: vd.state === "grumble" });
+
+NPCS.kid.bubbleY = 95;
+NPCS.kid.draw = (ctx, k, t) => {
+  const hop = k.happy ? Math.abs(Math.sin(k.bounce || 0)) * 10 : 0;
+  drawHuman(ctx, k.x, k.y - hop, k.dir, t, k.spec, { armsUp: k.happy });
+  if (!k.happy) {
+    ctx.fillStyle = "#7ab8d4";
+    ell(ctx, k.x + 8, k.y - 78 + Math.abs(Math.sin(t * 2.5)) * 6, 2.5, 4);
+    ctx.fill();
+  }
+};
+
 // ------------------------------------------------------------------
 function updateNPCs(dt, t, g) {
   for (const key in NPCS) {
@@ -159,8 +222,8 @@ function updateNPCs(dt, t, g) {
     }
   } else if (td.state === "street") {
     td.dir = C.x > td.x ? 1 : -1;
-    if (td.timer < 0) { td.timer = 2 + Math.random() * 2; say(td, "yip!", 1.2); if (g.act >= 2) AudioKit.yip(); }
-    if (g.act >= 2) {
+    if (td.timer < 0) { td.timer = 2 + Math.random() * 2; say(td, "yip!", 1.2); if (g.chapter >= 2) AudioKit.yip(); }
+    if (g.chapter >= 2) {
       const dC = Math.hypot(C.x - td.x, C.y - td.y);
       if (dC < 110) fleeTinyDog2(g);
     }
@@ -183,7 +246,7 @@ function updateNPCs(dt, t, g) {
     v.x = v.homeX + Math.cos(v.angle) * 130;
     v.y = v.homeY + Math.sin(v.angle * 1.3) * 70;
   } else if (v.defeated && v.state !== "docked") {
-    if (stepToward(v, 1065, 330, 120, dt) < 10) { v.state = "docked"; v.active = false; }
+    if (stepToward(v, 1065, 330, 120, dt) < 10) { v.state = "docked"; }
   }
 
   // ---- vendor ----
@@ -200,7 +263,7 @@ function updateNPCs(dt, t, g) {
   // ---- kid ----
   const kid = NPCS.kid;
   if (!kid.happy) {
-    if (kid.timer < 0 && g.act >= 2) { kid.timer = 4 + Math.random() * 2; say(kid, "my ball…", 2.4); }
+    if (kid.timer < 0 && g.chapter >= 2) { kid.timer = 4 + Math.random() * 2; say(kid, "my ball…", 2.4); }
   } else {
     kid.bounce = (kid.bounce || 0) + dt * 9;
   }
@@ -208,7 +271,7 @@ function updateNPCs(dt, t, g) {
   // ---- vet ladies ----
   for (const key of ["vetA", "vetB"]) {
     const vl = NPCS[key];
-    if (g.act === 3) {
+    if (g.chapter === 3) {
       const dC = Math.hypot(C.x - vl.x, C.y - vl.y);
       if (dC < 85 && !vl.greeted && g.tasks.vetdoor.done) {
         vl.greeted = true;
@@ -228,6 +291,9 @@ function updateNPCs(dt, t, g) {
     // she went to fetch the biscuit — stands by the counter
     vb.dir = -1;
   }
+
+  // chapter-placed NPCs (ducks, geese, squirrels…) drive themselves
+  for (const key in NPCS) { const n = NPCS[key]; if (n.update) n.update(dt, t, g); }
 }
 
 function walkConvoy(npc, waypoints, speed, dt) {
@@ -279,7 +345,7 @@ function handleBark(g) {
 
   // tiny dog scares easily
   if (NPCS.tinydog.state === "idle" && near(NPCS.tinydog, 240)) fleeTinyDog1(g);
-  if (g.act >= 2 && NPCS.tinydog.state === "street" && near(NPCS.tinydog, 240)) fleeTinyDog2(g);
+  if (g.chapter >= 2 && NPCS.tinydog.state === "street" && near(NPCS.tinydog, 240)) fleeTinyDog2(g);
 
   // vendor drops a scoop
   const vd = NPCS.vendor;
@@ -300,7 +366,7 @@ function handleBark(g) {
   if (near(NPCS.kid, 200) && NPCS.kid.happy) say(NPCS.kid, "hehe!", 1.5);
 
   // vet ladies think it's adorable
-  if (g.act === 3) {
+  if (g.chapter === 3) {
     for (const key of ["vetA", "vetB"]) {
       if (near(NPCS[key], 200)) say(NPCS[key], "big voice!", 1.6);
     }
@@ -308,111 +374,29 @@ function handleBark(g) {
 }
 
 // ------------------------------------------------------------------
+// data-driven: iterate NPCS, dispatch on a per-npc draw override or `kind`.
+// inactive NPCs are skipped; the default is drawn (humans via spec).
+function drawOneNPC(ctx, n, t) {
+  if (n.draw) {
+    n.draw(ctx, n, t);
+  } else {
+    switch (n.kind) {
+      case "tinydog":
+        drawTinyDog(ctx, n.x, n.y, n.dir, t, { walk: n.walk, yapping: n.yapping }); break;
+      default:
+        if (n.spec) drawHuman(ctx, n.x, n.y, n.dir, t, n.spec, { walk: n.moving ? n.walk : 0 });
+    }
+  }
+  if (n.drawExtra) n.drawExtra(ctx, n, t);
+  if (n.bubble) drawBubble(ctx, n.x, n.y - (n.bubbleY || 118), n.bubble, { big: n.bubbleBig });
+}
+
 function drawNPCs(list, t) {
-  // returns drawable entries for y-sorting
   const out = [];
-  const pm = NPCS.postman;
-
-  out.push({
-    y: NPCS.man.y,
-    draw: (ctx) => {
-      const m = NPCS.man;
-      drawHuman(ctx, m.x, m.y, m.dir, t, m.spec, { walk: m.moving ? m.walk : 0 });
-      if (m.bubble) drawBubble(ctx, m.x, m.y - 118, m.bubble, { big: m.bubbleBig });
-    },
-  });
-
-  out.push({
-    y: NPCS.lady.y,
-    draw: (ctx) => {
-      const l = NPCS.lady;
-      const kneel = l.state === "idle";
-      ctx.save();
-      if (kneel) { ctx.translate(l.x, l.y); ctx.scale(1, 0.82); ctx.translate(-l.x, -l.y); }
-      drawHuman(ctx, l.x, l.y, l.dir, t, l.spec, { walk: l.moving ? l.walk : 0 });
-      ctx.restore();
-      if (l.bubble) drawBubble(ctx, l.x, l.y - 110, l.bubble, { big: l.bubbleBig });
-    },
-  });
-
-  if (pm.active) {
-    out.push({
-      y: pm.y,
-      draw: (ctx) => {
-        drawHuman(ctx, pm.x, pm.y, pm.dir, t, pm.spec, { walk: pm.moving || pm.state === "flee" ? pm.walk : 0 });
-        // mail bag
-        ctx.save();
-        ctx.translate(pm.x, pm.y);
-        ctx.scale(pm.dir, 1);
-        ctx.fillStyle = "#c89a62";
-        rr(ctx, -26, -58, 18, 22, 5);
-        ctx.fill();
-        ctx.restore();
-        if (pm.bubble) drawBubble(ctx, pm.x, pm.y - 118, pm.bubble, { big: pm.bubbleBig });
-      },
-    });
+  for (const key in NPCS) {
+    const n = NPCS[key];
+    if (n.active === false) continue;
+    out.push({ y: n.y, draw: (ctx) => drawOneNPC(ctx, n, t) });
   }
-
-  out.push({
-    y: NPCS.tinydog.y,
-    draw: (ctx) => {
-      const td = NPCS.tinydog;
-      drawTinyDog(ctx, td.x, td.y, td.dir, t, {
-        walk: td.walk, yapping: td.state === "idle" || td.state === "street",
-      });
-      if (td.bubble) drawBubble(ctx, td.x, td.y - 46, td.bubble, { big: td.bubbleBig });
-    },
-  });
-
-  out.push({
-    y: NPCS.vacuum.y,
-    draw: (ctx) => {
-      const v = NPCS.vacuum;
-      drawVacuum(ctx, v.x, v.y, t, { active: v.active && !v.defeated });
-      if (v.state === "docked") {
-        ctx.fillStyle = "rgba(74,66,56,0.5)";
-        ctx.font = "12px 'Avenir Next', sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("zzz", v.x, v.y - 34);
-      }
-    },
-  });
-
-  out.push({
-    y: NPCS.vendor.y,
-    draw: (ctx) => {
-      const vd = NPCS.vendor;
-      drawHuman(ctx, vd.x, vd.y, vd.dir, t, vd.spec, { armsUp: vd.state === "grumble" });
-      if (vd.bubble) drawBubble(ctx, vd.x, vd.y - 118, vd.bubble, { big: vd.bubbleBig });
-    },
-  });
-
-  out.push({
-    y: NPCS.kid.y,
-    draw: (ctx) => {
-      const k = NPCS.kid;
-      const hop = k.happy ? Math.abs(Math.sin(k.bounce || 0)) * 10 : 0;
-      drawHuman(ctx, k.x, k.y - hop, k.dir, t, k.spec, { armsUp: k.happy });
-      if (!k.happy) {
-        // tear
-        ctx.fillStyle = "#7ab8d4";
-        ell(ctx, k.x + 8, k.y - 78 + Math.abs(Math.sin(t * 2.5)) * 6, 2.5, 4);
-        ctx.fill();
-      }
-      if (k.bubble) drawBubble(ctx, k.x, k.y - 95, k.bubble, { big: k.bubbleBig });
-    },
-  });
-
-  for (const key of ["vetA", "vetB"]) {
-    out.push({
-      y: NPCS[key].y,
-      draw: (ctx) => {
-        const vl = NPCS[key];
-        drawHuman(ctx, vl.x, vl.y, vl.dir, t, vl.spec, { walk: vl.moving ? vl.walk : 0 });
-        if (vl.bubble) drawBubble(ctx, vl.x, vl.y - 118, vl.bubble, { big: vl.bubbleBig });
-      },
-    });
-  }
-
   return out;
 }

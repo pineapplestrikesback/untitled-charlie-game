@@ -7,10 +7,14 @@ const World = {
   // gameplay state the props care about
   gateOpen: false,
   vetDoorOpen: false,
+  parkGateOpen: false,     // opens Day 4 (the park gap)
+  marketGateOpen: false,   // opens Day 5 (the high-street gap)
+  partyMode: false,        // Day 7 decorations
   chickenOnTable: true,
 
   colliders: [],   // {x,y,w,h} static rects
   props: [],       // {x, y, draw(ctx,t)} y-sorted with entities
+  gates: [],       // {flag, x, y, w, h} — dynamic colliders, solid while !World[flag]
 };
 
 function addCollider(x, y, w, h) { World.colliders.push({ x, y, w, h }); }
@@ -628,6 +632,17 @@ function propHedges() {
 
 // ---------------- assemble the world ----------------
 const GATE = { x: 1240, y1: 630, y2: 740 };
+
+// Dynamic colliders (generalized gates). main.js dynamicColliders() returns
+// the ones whose World[flag] is still falsy. The two southern gaps sit on the
+// (future) interior hedge line at y≈1380–1420; while World.height is 1400 the
+// bottom hedge already seals the south, so registering them now is harmless.
+World.gates = [
+  { flag: "gateOpen",       x: 1231, y: GATE.y1 - 14, w: 18,  h: GATE.y2 - GATE.y1 + 20 },
+  { flag: "vetDoorOpen",    x: 2614, y: 640,          w: 30,  h: 100 },
+  { flag: "parkGateOpen",   x: 560,  y: 1380,         w: 160, h: 40 },
+  { flag: "marketGateOpen", x: 2180, y: 1380,         w: 160, h: 40 },
+];
 
 function buildWorld() {
   propHedges();
