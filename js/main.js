@@ -426,11 +426,16 @@
           if (m > 0.92) sprint = true; // push to the edge for zoomies
         }
       }
+      // wading: the shallows are for splashing in (waterAt arrives with the park)
+      const water = World.waterAt ? World.waterAt(C.x, C.y) : null;
+      G.wading = water === "shallow";
+
       const len = Math.hypot(mx, my);
       C.movingNow = len > 0;
       if (len > 0) {
         mx /= len; my /= len;
-        let speed = (sprint ? 350 : 225) * (1 - C.fear * 0.4) * (G.sniffing ? 0.55 : 1);
+        let speed = (sprint ? 350 : 225) * (1 - C.fear * 0.4) *
+          (G.sniffing ? 0.55 : 1) * (G.wading ? 0.72 : 1);
         C.x += mx * speed * dt;
         C.y += my * speed * dt;
         if (mx !== 0) C.dir = mx > 0 ? 1 : -1;
@@ -448,6 +453,43 @@
       [C.x, C.y] = collide(C.x, C.y, 17);
       C.x = Math.max(50, Math.min(World.width - 50, C.x));
       C.y = Math.max(60, Math.min(World.height - 30, C.y));
+
+      if (G.wading) {
+        C.wet = Math.min(1, C.wet + dt * 0.7);
+        if (C.movingNow && Math.random() < dt * 9) {
+          G.particles.push({
+            x: C.x + (Math.random() - 0.5) * 34, y: C.y + 4,
+            vx: (Math.random() - 0.5) * 50, vy: -50 - Math.random() * 40,
+            life: 0.45, maxLife: 0.45, size: 9, glyph: "・", color: "#a7d2e0",
+          });
+          if (Math.random() < 0.15 && AudioKit.splash) AudioKit.splash();
+        }
+      } else if (G.wasWading && C.wet > 0.5) {
+        // out of the pond, soaking — is anyone standing tragically close?
+        let victim = null;
+        for (const key in NPCS) {
+          const n = NPCS[key];
+          if (!n.spec || n.active === false) continue;
+          if (Math.hypot(n.x - C.x, n.y - C.y) < 130) { victim = n; break; }
+        }
+        if (victim) {
+          C.shakeT = 0.8;
+          C.wet = 0.15;
+          say(victim, ["CHARLIE!! 💦", "ah!! wet dog!!", "nooo my cardigan!"][Math.floor(Math.random() * 3)], 2, true);
+          if (AudioKit.shake) AudioKit.shake();
+          for (let i = 0; i < 14; i++) {
+            G.particles.push({
+              x: C.x + (Math.random() - 0.5) * 40, y: C.y - 20 - Math.random() * 30,
+              vx: (Math.random() - 0.5) * 160, vy: -30 - Math.random() * 60,
+              life: 0.6, maxLife: 0.6, size: 9, glyph: "・", color: "#a7d2e0",
+            });
+          }
+          const ch = Chapters.current();
+          if (ch && ch.onShake) ch.onShake(G, victim);
+        }
+      }
+      G.wasWading = G.wading;
+      C.shakeT = Math.max(0, (C.shakeT || 0) - dt);
     }
 
     C.barking = Math.max(0, C.barking - dt);
@@ -643,6 +685,13 @@
       draw: (c) => {
         const zone = G.courage.zoneKey;
         const sitting = G.checkup.running && !C.movingNow;
+        const shaking = (C.shakeT || 0) > 0;
+        if (shaking) {
+          c.save();
+          c.translate(C.x, C.y);
+          c.rotate(Math.sin(t * 42) * 0.09);
+          c.translate(-C.x, -C.y);
+        }
         drawCharlie(c, C.x, C.y, C.dir, t, {
           walk: C.movingNow ? C.walk : 0,
           barking: C.barking > 0,
@@ -657,6 +706,7 @@
           hat: C.hat,
           lying: C.lying,
         });
+        if (shaking) c.restore();
         if (C.barking > 0.1)
           drawBubble(c, C.x + C.dir * 30, C.y - 96, "WOOF!!", { big: true });
       },
