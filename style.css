@@ -315,7 +315,7 @@ html, body {
 }
 
 /* ------- cutscene letterbox ------- */
-#letterbox { position: absolute; inset: 0; pointer-events: none; }
+#letterbox { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #letterbox .bar {
   position: absolute;
   left: 0; right: 0;

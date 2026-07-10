@@ -142,6 +142,8 @@ function updateNPCs(dt, t, g) {
     if (n.bubbleT > 0) { n.bubbleT -= dt; if (n.bubbleT <= 0) n.bubble = null; }
     n.timer -= dt;
     n.moving = false;
+    // chapter-added NPCs bring their own brains
+    if (n.update && n.active !== false) n.update(dt, t, g);
   }
 
   const C = g.charlie;
@@ -383,8 +385,20 @@ function drawOneNPC(ctx, n, t) {
     switch (n.kind) {
       case "tinydog":
         drawTinyDog(ctx, n.x, n.y, n.dir, t, { walk: n.walk, yapping: n.yapping }); break;
+      case "duck":
+        drawDuck(ctx, n.x, n.y, n.dir, t, { swimming: n.swimming }); break;
+      case "goose":
+        drawGoose(ctx, n.x, n.y, n.dir, t, { honking: n.honking, menacing: n.menacing }); break;
+      case "pigeon":
+        drawPigeon(ctx, n.x, n.y, n.dir, t, { pecking: n.pecking, fleeing: n.fleeing }); break;
+      case "squirrel":
+        drawSquirrel(ctx, n.x, n.y, n.dir, t, { bounding: n.bounding || n.moving }); break;
+      case "kitten":
+        drawKitten(ctx, n.x, n.y, n.dir, t, { sitting: n.sitting }); break;
       default:
-        if (n.spec) drawHuman(ctx, n.x, n.y, n.dir, t, n.spec, { walk: n.moving ? n.walk : 0 });
+        if (n.spec) drawHuman(ctx, n.x, n.y, n.dir, t, n.spec, {
+          walk: n.moving ? n.walk : 0, armsUp: n.armsUp,
+        });
     }
   }
   if (n.drawExtra) n.drawExtra(ctx, n, t);

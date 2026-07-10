@@ -2,7 +2,7 @@
 // and at the far end — the vet. (Act III. Be brave.)
 const World = {
   width: 3400,
-  height: 1400,
+  height: 2800,   // grew south for the park + high street (y 0..1400 untouched)
 
   // gameplay state the props care about
   gateOpen: false,
@@ -15,6 +15,7 @@ const World = {
   colliders: [],   // {x,y,w,h} static rects
   props: [],       // {x, y, draw(ctx,t)} y-sorted with entities
   gates: [],       // {flag, x, y, w, h} — dynamic colliders, solid while !World[flag]
+  nightLights: [], // {x,y,r,color} lamppost/window pools, (re)fed to Ambience each dusk/night
 };
 
 function addCollider(x, y, w, h) { World.colliders.push({ x, y, w, h }); }
@@ -26,18 +27,76 @@ function srand(i) {
   return v - Math.floor(v);
 }
 
+// New-district colours — soft pastels sampled from the PAL family, kept local
+// so we never bolt one-off names onto the shared palette.
+const C_WATER_DEEP    = "#8fbfd4";  // pond depths (a shade under PAL.water)
+const C_WATER_SHALLOW = "#c1e3ee";  // the wadeable north-shore crescent
+const C_POND_SAND     = "#e2d2a4";  // sandy shore, a warmer PAL.path
+const C_COBBLE        = "#c6bfb0";  // high-street stones (kin to PAL.road)
+const C_COBBLE_LINE   = "#b3ab98";  // stone seams
+const C_DIRT          = "#bda074";  // trampled market ground
+const C_REED          = "#8aa85e";  // pond reeds
+const C_OAK_LEAF      = "#79b062";  // the great oak's canopy
+const C_STONE         = "#d8d2c4";  // fountain basin / weighing plate
+const C_STONE_DK      = "#c3bcab";  // stone shadow
+const C_IRON          = "#6a6258";  // lampposts, wrought and tired
+const C_BULB          = "#ffe6a6";  // warm lamp glass
+const C_AWN_A         = "#e79aa6";  // awning stripe (rose)
+const C_AWN_B         = "#f3ddc2";  // awning stripe (cream)
+const C_BUTCHER_WALL  = "#eec6bd";
+const C_BAKERY_WALL   = "#f1e3c6";
+const C_CAFE_WALL     = "#cfe1d5";
+
+// Camera-rect test in WORLD coords. The render ctx is already translated by
+// -G.cam, and update() stashes the view size on G. Before the first play frame
+// G.viewW is 0 (update bails on the title screen) — draw everything then, so a
+// stale zero can never blank the world.
+function inView(x, y, pad = 120) {
+  if (typeof G === "undefined" || !G.viewW) return true;
+  return x > G.cam.x - pad && x < G.cam.x + G.viewW + pad &&
+         y > G.cam.y - pad && y < G.cam.y + G.viewH + pad;
+}
+
+// Where's the water? "deep" (has colliders, can't be entered),
+// "shallow" (wadeable, no collider — main.js splashes & sets charlie.wet), or null.
+// The pond's north shore has a shallow crescent; the fountain's rim pool is
+// shallow around a deep (collider'd) central pedestal.
+World.waterAt = function (x, y) {
+  // the park pond — ellipse centre (820, 2160), rx 330, ry 190
+  const dx = (x - 820) / 330, dy = (y - 2160) / 190;
+  if (dx * dx + dy * dy <= 1) {
+    const ix = (x - 820) / (330 - 45), iy = (y - 2160) / (190 - 45);
+    const nearEdge = ix * ix + iy * iy > 1;             // within ~45px of the rim
+    if (nearEdge && y < 2160 && x > 560 && x < 1080) return "shallow"; // north shore only
+    return "deep";
+  }
+  // the high-street fountain — centre (2900, 2450)
+  const fd = Math.hypot(x - 2900, y - 2450);
+  if (fd < 28) return "deep";       // the pedestal core (blocked anyway)
+  if (fd < 58) return "shallow";    // rim pool — Day 5 wades here for the coin
+  return null;
+};
+
 // ---------------- ground ----------------
 function drawGround(ctx, t) {
   ctx.fillStyle = PAL.grass;
   ctx.fillRect(0, 0, World.width, World.height);
 
-  // mottled grass blobs
-  for (let i = 0; i < 220; i++) {
+  // mottled grass blobs — deterministic, camera-culled, scaled to the (now 2×) world
+  const blobN = Math.round(220 * World.height / 1400);
+  for (let i = 0; i < blobN; i++) {
     const gx = srand(i) * World.width;
     const gy = srand(i + 500) * World.height;
+    if (!inView(gx, gy, 90)) continue;
     ctx.fillStyle = i % 2 ? PAL.grass2 : "#c0e0a8";
     ell(ctx, gx, gy, 30 + srand(i + 900) * 60, 14 + srand(i + 1300) * 24);
     ctx.fill();
+  }
+
+  // fetch meadow — a mown, slightly paler clearing (kept clear of props & colliders)
+  if (inView(1400, 2400, 260)) {
+    ctx.fillStyle = "#bfe1a1";
+    ell(ctx, 1400, 2400, 240, 210); ctx.fill();
   }
 
   // patio in front of the house
@@ -68,17 +127,87 @@ function drawGround(ctx, t) {
   rr(ctx, 142, 1022, 336, 126, 12);
   ctx.fill();
 
-  // grass tufts
+  // grass tufts — camera-culled, scaled to the taller world. Drawn BEFORE the
+  // district ground so the pond/cobbles cleanly cover any tufts in their footprint
+  // (no grass sprouting out of the water).
   ctx.strokeStyle = "rgba(110, 150, 85, 0.7)";
   ctx.lineWidth = 2;
-  for (let i = 0; i < 140; i++) {
+  const tuftN = Math.round(140 * World.height / 1400);
+  for (let i = 0; i < tuftN; i++) {
     const gx = srand(i + 2000) * World.width;
     const gy = srand(i + 2600) * World.height;
+    if (!inView(gx, gy, 30)) continue;
     const sway = Math.sin(t * 1.5 + i) * 1.5;
     ctx.beginPath();
     ctx.moveTo(gx, gy);
     ctx.quadraticCurveTo(gx + sway, gy - 7, gx + sway * 1.6, gy - 12);
     ctx.stroke();
+  }
+
+  // the new districts' ground, painted last so water/stone sit over the grass
+  // detail (both self-cull if the camera is elsewhere)
+  drawPondGround(ctx, t);
+  drawHighStreetGround(ctx, t);
+}
+
+// the pond, painted at ground level (reeds/ducks/goose sit on top as entities)
+function drawPondGround(ctx, t) {
+  const PX = 820, PY = 2160, RX = 330, RY = 190;
+  if (!inView(PX, PY, RX + 80)) return;
+  // sandy shore
+  ctx.fillStyle = C_POND_SAND;
+  ell(ctx, PX, PY + 4, RX + 40, RY + 30); ctx.fill();
+  // deep water body
+  ctx.fillStyle = C_WATER_DEEP;
+  ell(ctx, PX, PY, RX, RY); ctx.fill();
+  // north-shore shallows: a paler wadeable crescent, clipped inside the pond
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(PX, PY, RX, RY, 0, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = C_WATER_SHALLOW;
+  ctx.fillRect(560, PY - RY - 6, 520, 78);
+  ctx.restore();
+  // rim highlight + a couple of lazy ripples
+  ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(PX, PY, RX - 4, RY - 4, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.28)"; ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    const rp = (t * 0.22 + i * 0.25) % 1;
+    ctx.globalAlpha = (1 - rp) * 0.5;
+    const cx = PX + (srand(i * 9 + 1) * 2 - 1) * 150;
+    const cy = PY + (srand(i * 9 + 5) * 2 - 1) * 70;
+    ell(ctx, cx, cy, 10 + rp * 60, 6 + rp * 34); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// the cobbled high street + trampled market dirt
+function drawHighStreetGround(ctx, t) {
+  if (!inView(2530, 2110, 820)) return;
+  // sidewalks flanking the cobbles (north = shopfronts, south = stalls)
+  ctx.fillStyle = PAL.path;
+  ctx.fillRect(1760, 1972, 1540, 30);
+  ctx.fillRect(1760, 2220, 1540, 30);
+  // cobbles
+  ctx.fillStyle = C_COBBLE;
+  ctx.fillRect(1760, 2000, 1540, 220);
+  // stone seams (culled deterministic scatter)
+  ctx.fillStyle = C_COBBLE_LINE;
+  for (let i = 0; i < 260; i++) {
+    const sx = 1760 + srand(i * 3 + 11) * 1540;
+    const sy = 2000 + srand(i * 3 + 17) * 220;
+    if (!inView(sx, sy, 20)) continue;
+    ell(ctx, sx, sy, 7, 4.2); ctx.fill();
+  }
+  // trampled dirt beneath the two market stalls
+  ctx.fillStyle = C_DIRT;
+  ell(ctx, 2000, 2408, 130, 62); ctx.fill();
+  ell(ctx, 2450, 2408, 130, 62); ctx.fill();
+  ctx.fillStyle = "#ad9066";
+  for (let i = 0; i < 40; i++) {
+    const sx = 1880 + srand(i * 5 + 3) * 690;
+    const sy = 2372 + srand(i * 5 + 9) * 72;
+    if (!inView(sx, sy, 16)) continue;
+    ell(ctx, sx, sy, 4, 2.4); ctx.fill();
   }
 }
 
@@ -630,6 +759,364 @@ function propHedges() {
   addCollider(World.width - 36, -20, 36, World.height + 40);
 }
 
+// interior hedge row (y≈1380–1420) splitting north (garden/street) from the
+// south (park/high street), with two gaps: park 560–720, market 2180–2340.
+// The gaps stay sealed by the World.gates entries until their flags flip; our
+// solid segments fill everything between them.
+function propInteriorHedge() {
+  // each gap maps to its gate flag: while the flag is false the hedge grows
+  // across the gap (a visible seal); when a cutscene flips it, the hedge parts.
+  const gaps = [[560, 720, "parkGateOpen"], [2180, 2340, "marketGateOpen"]];
+  const gapFlag = (cx) => {
+    for (const g of gaps) if (cx >= g[0] - 18 && cx <= g[1] + 18) return g[2];
+    return null;
+  };
+  addProp(World.width / 2, 1418, (ctx) => {
+    for (let hx = 0; hx < World.width; hx += 64) {
+      const cx = hx + 32;
+      const gf = gapFlag(cx);
+      if (gf && World[gf]) continue;   // this gap is open — leave a clear doorway
+      ctx.fillStyle = "#6b9a5e";
+      ell(ctx, cx, 1410, 42, 17); ctx.fill();
+      ctx.fillStyle = "#79a86a";
+      ell(ctx, cx, 1400 + Math.sin(hx * 0.7) * 4, 44, 27); ctx.fill();
+    }
+  });
+  // solid segments (colliders match the gate rects: gaps 560–720, 2180–2340; band y 1380–1420)
+  addCollider(-20, 1380, 580, 40);                       // world-left → 560
+  addCollider(720, 1380, 1460, 40);                      // 720 → 2180
+  addCollider(2340, 1380, World.width + 20 - 2340, 40);  // 2340 → world-right
+}
+
+// a great oak — bigger, knuckly, with a knothole the squirrel calls home
+function propOak(x, y) {
+  addProp(x, y, (ctx, t) => {
+    ctx.save();
+    ctx.translate(x, y);
+    shadow(ctx, 0, 6, 92, 30);
+    const sway = Math.sin(t * 0.6 + x) * 3;
+    ctx.fillStyle = "#8a6a48";
+    rr(ctx, -22, -122, 44, 124, 10); ctx.fill();
+    ctx.fillStyle = "#7a5c3e";
+    rr(ctx, -22, -122, 16, 124, [10, 0, 0, 10]); ctx.fill();
+    ctx.fillStyle = "#4a3626"; // knothole (mind the squirrel)
+    ell(ctx, 4, -62, 8, 11); ctx.fill();
+    ctx.fillStyle = C_OAK_LEAF;
+    ell(ctx, sway, -182, 112, 86); ctx.fill();
+    ctx.fillStyle = "#8bc06e";
+    ell(ctx, sway - 58, -208, 68, 52); ctx.fill();
+    ell(ctx, sway + 64, -200, 62, 48); ctx.fill();
+    ctx.fillStyle = "#a6d488";
+    ell(ctx, sway + 4, -236, 54, 40); ctx.fill();
+    ctx.restore();
+  });
+  addCollider(x - 26, y - 40, 52, 40);
+}
+
+// picnic blanket + hamper (ground-level, no collider — the sausage is grabbed off it)
+function propPicnic(x, y) {
+  addProp(x, y - 42, (ctx) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.save();
+    rr(ctx, -70, -46, 140, 92, 10); ctx.clip();
+    ctx.fillStyle = "#e88b8b";
+    ctx.fillRect(-70, -46, 140, 92);
+    ctx.fillStyle = "rgba(247,243,234,0.55)";
+    for (let i = 0; i < 5; i++)
+      for (let j = 0; j < 4; j++)
+        if ((i + j) % 2 === 0) ctx.fillRect(-70 + i * 28, -46 + j * 23, 28, 23);
+    ctx.restore();
+    // hamper
+    ctx.fillStyle = "#b98a4e"; rr(ctx, 30, -34, 34, 24, 6); ctx.fill();
+    ctx.fillStyle = "#a5793f"; rr(ctx, 28, -38, 38, 8, 4); ctx.fill();
+    ctx.strokeStyle = "#a5793f"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(47, -34, 15, Math.PI, 0); ctx.stroke();
+    ctx.restore();
+  });
+}
+
+// a clump of reeds + cattails on the shore (decorative, no collider)
+function propReeds(x, y, n = 6) {
+  addProp(x, y, (ctx, t) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineCap = "round";
+    for (let i = 0; i < n; i++) {
+      const rx = (srand(x + i) * 2 - 1) * 22;
+      const h = 30 + srand(x + i + 3) * 24;
+      const sway = Math.sin(t * 1.4 + i + x) * 4;
+      ctx.strokeStyle = C_REED; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.quadraticCurveTo(rx + sway * 0.5, -h * 0.6, rx + sway, -h);
+      ctx.stroke();
+      ctx.fillStyle = "#9c7a4e";
+      rr(ctx, rx + sway - 2.5, -h - 9, 5, 13, 2.5); ctx.fill();
+    }
+    ctx.restore();
+  });
+}
+
+// a shop facade (Charlie stays outside): wall, awning, sign, glowing windows
+function propShopFacade(cx, name, wall, roofc, iconFn) {
+  const w = 360, top = 1520, h = 440;   // building base at y 1960
+  const left = cx - w / 2;
+  const winY = top + h - 190;
+  addProp(cx, top + h, (ctx, t) => {
+    ctx.save();
+    // wall + roof band
+    ctx.fillStyle = wall; rr(ctx, left, top + 40, w, h - 40, 8); ctx.fill();
+    ctx.fillStyle = roofc; rr(ctx, left - 10, top + 24, w + 20, 34, 8); ctx.fill();
+    // hanging name board
+    ctx.fillStyle = PAL.white; rr(ctx, cx - 92, top + 56, 184, 40, 8); ctx.fill();
+    ctx.fillStyle = PAL.ink;
+    ctx.font = "bold 22px 'Avenir Next', sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(name, cx, top + 77);
+    // door
+    ctx.fillStyle = "#a86b48"; rr(ctx, cx - 34, top + h - 120, 68, 120, [10, 10, 0, 0]); ctx.fill();
+    ctx.fillStyle = "#e8b23a"; ell(ctx, cx + 22, top + h - 60, 4, 4); ctx.fill();
+    // windows
+    for (const wx of [left + 40, left + w - 104]) {
+      ctx.fillStyle = "#bfe0e6"; rr(ctx, wx, winY, 64, 70, 6); ctx.fill();
+      ctx.strokeStyle = roofc; ctx.lineWidth = 5; ctx.strokeRect(wx, winY, 64, 70);
+      ctx.beginPath(); ctx.moveTo(wx + 32, winY); ctx.lineTo(wx + 32, winY + 70); ctx.stroke();
+    }
+    // striped awning across the shopfront
+    const ay = top + h - 214, step = (w - 16) / 8;
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 ? C_AWN_A : C_AWN_B;
+      ctx.beginPath();
+      ctx.moveTo(left + 8 + i * step, ay);
+      ctx.lineTo(left + 8 + (i + 1) * step, ay);
+      ctx.lineTo(left + 8 + (i + 1) * step - 8, ay + 26);
+      ctx.lineTo(left + 8 + i * step - 8, ay + 26);
+      ctx.closePath(); ctx.fill();
+    }
+    if (iconFn) iconFn(ctx, cx, top + 120, t);
+    ctx.restore();
+  });
+  addCollider(left, top + 40, w, h - 70);   // building body; south face ~ y 1930
+  // glowing windows for dusk/night
+  World.nightLights.push({ x: left + 72, y: winY + 35, r: 130, color: "rgba(255,224,150,0.5)" });
+  World.nightLights.push({ x: left + w - 72, y: winY + 35, r: 130, color: "rgba(255,224,150,0.5)" });
+}
+
+// a covered market stall with produce (collider on the trestle)
+function propStall(x, y, awn) {
+  addProp(x, y, (ctx, t) => {
+    ctx.save();
+    ctx.translate(x, y);
+    shadow(ctx, 0, 3, 74, 16);
+    ctx.strokeStyle = "#9a7a4e"; ctx.lineWidth = 6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-64, -6); ctx.lineTo(-64, -96); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(64, -6); ctx.lineTo(64, -96); ctx.stroke();
+    ctx.fillStyle = "#c89a62"; rr(ctx, -70, -60, 140, 20, 6); ctx.fill();
+    ctx.fillStyle = "#b2865a"; rr(ctx, -70, -44, 140, 40, 4); ctx.fill();
+    // heaped produce
+    ctx.fillStyle = "#d6564a"; for (let i = 0; i < 3; i++) { ell(ctx, -46 + i * 11, -66, 6, 5); ctx.fill(); }
+    ctx.fillStyle = "#e8b23a"; for (let i = 0; i < 3; i++) { ell(ctx, 2 + i * 11, -66, 6, 5); ctx.fill(); }
+    ctx.fillStyle = "#c77bb8"; ell(ctx, 48, -66, 7, 6); ctx.fill();
+    // scalloped awning
+    ctx.fillStyle = awn;
+    ctx.beginPath();
+    ctx.moveTo(-74, -96); ctx.lineTo(74, -96); ctx.lineTo(82, -72); ctx.lineTo(-82, -72);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PAL.white;
+    for (let i = -3; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 26, -72); ctx.lineTo(i * 26 + 26, -72); ctx.lineTo(i * 26 + 13, -62);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  });
+  addCollider(x - 70, y - 58, 140, 52);
+}
+
+// the fountain: shallow rim pool around a blocked central pedestal, coins glinting
+function propFountain(x, y) {
+  addProp(x, y, (ctx, t) => {
+    ctx.save();
+    ctx.translate(x, y);
+    shadow(ctx, 0, 8, 78, 26);
+    ctx.fillStyle = C_STONE_DK; ell(ctx, 0, 2, 70, 42); ctx.fill();
+    ctx.fillStyle = C_STONE; ell(ctx, 0, -4, 70, 40); ctx.fill();
+    ctx.fillStyle = C_WATER_SHALLOW; ell(ctx, 0, -4, 56, 30); ctx.fill();
+    ctx.fillStyle = C_WATER_DEEP; ell(ctx, 0, -6, 30, 16); ctx.fill();
+    // wishing coins, glinting in and out
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.7 + Math.sin(t * 2 + i) * 0.1;
+      ctx.globalAlpha = 0.45 + 0.5 * Math.abs(Math.sin(t * 3 + i));
+      ctx.fillStyle = "rgba(255,224,150,0.95)";
+      ell(ctx, Math.cos(a) * 38, -4 + Math.sin(a) * 18, 2.4, 1.6); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // central pedestal + spout + falling droplets
+    ctx.fillStyle = C_STONE; ell(ctx, 0, -10, 16, 10); ctx.fill();
+    ctx.fillStyle = C_STONE_DK; rr(ctx, -6, -42, 12, 34, 5); ctx.fill();
+    ctx.fillStyle = C_STONE; ell(ctx, 0, -44, 12, 7); ctx.fill();
+    ctx.fillStyle = "rgba(191,227,238,0.8)";
+    for (let i = 0; i < 5; i++) {
+      const ph = (t * 1.2 + i * 0.2) % 1;
+      ell(ctx, (i - 2) * 4, -48 - Math.sin(ph * Math.PI) * 18, 2, 3); ctx.fill();
+    }
+    ctx.restore();
+  });
+  addCollider(x - 24, y - 24, 48, 48);   // pedestal core — must cover waterAt's fd<28 deep circle
+}
+
+// a wrought lamppost that pools warm light after dusk
+function propLamppost(x, y) {
+  addProp(x, y, (ctx, t) => {
+    ctx.save();
+    ctx.translate(x, y);
+    shadow(ctx, 0, 2, 16, 6);
+    ctx.fillStyle = C_IRON;
+    rr(ctx, -4, -120, 8, 120, 4); ctx.fill();
+    rr(ctx, -9, -6, 18, 6, 3); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-14, -120); ctx.lineTo(14, -120); ctx.lineTo(10, -138); ctx.lineTo(-10, -138);
+    ctx.closePath(); ctx.fill();
+    const lit = typeof Ambience !== "undefined" &&
+      (Ambience.state.light === "night" || Ambience.state.light === "dusk");
+    ctx.fillStyle = lit ? C_BULB : "#e9e4d4";
+    rr(ctx, -9, -132, 18, 16, 4); ctx.fill();
+    if (lit) { ctx.fillStyle = "rgba(255,230,166,0.25)"; ell(ctx, 0, -124, 26, 26); ctx.fill(); }
+    ctx.restore();
+  });
+  addCollider(x - 5, y - 8, 10, 8);
+  World.nightLights.push({ x, y: y - 124, r: 150, color: "rgba(255,224,150,0.55)" });
+}
+
+// a small pole for the clothesline (used in pairs)
+function drawPole(ctx, x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  shadow(ctx, 0, 2, 10, 4);
+  ctx.fillStyle = "#b59a6a"; rr(ctx, -3, -82, 6, 82, 3); ctx.fill();
+  ctx.fillStyle = "#a5875a"; rr(ctx, -10, -84, 20, 6, 3); ctx.fill();
+  ctx.restore();
+}
+
+// a clothesline strung between two poles, sock-ready (the sock is a Day-1 item)
+function propClothesline(x1, x2, y) {
+  addProp(x1, y + 6, (ctx) => drawPole(ctx, x1, y));
+  addProp(x2, y + 6, (ctx) => {
+    drawPole(ctx, x2, y);
+    // the line + laundry, drawn once from the right pole
+    ctx.save();
+    ctx.strokeStyle = "#cfc3a6"; ctx.lineWidth = 2;
+    const midx = (x1 + x2) / 2, midy = y - 78 + 14;
+    ctx.beginPath();
+    ctx.moveTo(x1, y - 78);
+    ctx.quadraticCurveTo(midx, midy, x2, y - 78);
+    ctx.stroke();
+    ctx.fillStyle = "#bcd3e0"; rr(ctx, midx - 52, midy - 4, 26, 30, 4); ctx.fill(); // shirt
+    ctx.fillStyle = "#e8c0b0"; rr(ctx, midx + 30, midy - 2, 20, 26, 4); ctx.fill(); // towel
+    ctx.fillStyle = "#d6564a";
+    for (const px of [midx - 40, midx + 40]) { ell(ctx, px, midy - 4, 2.5, 3); ctx.fill(); }
+    ctx.restore();
+  });
+  addCollider(x1 - 5, y - 8, 10, 8);
+  addCollider(x2 - 5, y - 8, 10, 8);
+}
+
+// a little porch awning + doormat over the house door (no collider — you use the door)
+function propPorch(x, y) {
+  addProp(x, y + 2, (ctx) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#b98a4e"; rr(ctx, -34, -6, 68, 20, 4); ctx.fill();
+    ctx.fillStyle = "#a5793f";
+    for (let i = -2; i < 3; i++) { rr(ctx, i * 13 - 2, -4, 5, 16, 2); ctx.fill(); }
+    ctx.restore();
+  });
+  // anchor just below the house's (y-sort) so the awning paints over the wall it hangs on
+  addProp(x, y + 6, (ctx) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = "#c4ab7f"; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(-48, -84); ctx.lineTo(-48, -2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(48, -84); ctx.lineTo(48, -2); ctx.stroke();
+    ctx.fillStyle = C_AWN_A;
+    ctx.beginPath();
+    ctx.moveTo(-44, -104); ctx.lineTo(44, -104); ctx.lineTo(52, -84); ctx.lineTo(-52, -84);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PAL.white;
+    for (let i = -2; i < 2; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 26, -84); ctx.lineTo(i * 26 + 26, -84); ctx.lineTo(i * 26 + 13, -74);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  });
+}
+
+// party lantern strings (house → shed → garden tree), only when the party's on
+function propPartyLights() {
+  const anchors = [[360, 150], [1065, 175], [700, 1040]];
+  const cols = ["#e8788a", "#e8b23a", "#8fc4ba", "#c77bb8", "#d6564a"];
+  addProp(World.width / 2, 40, (ctx, t) => {
+    if (!World.partyMode) return;
+    for (let s = 0; s < anchors.length - 1; s++) {
+      const [ax, ay] = anchors[s], [bx, by] = anchors[s + 1];
+      const my = (ay + by) / 2 + 40, mx = (ax + bx) / 2;
+      ctx.strokeStyle = "rgba(90,80,60,0.5)"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx, my, bx, by); ctx.stroke();
+      const n = 6;
+      for (let i = 1; i < n; i++) {
+        const u = i / n, iu = 1 - u;
+        const lx = iu * iu * ax + 2 * iu * u * mx + u * u * bx;
+        const ly = iu * iu * ay + 2 * iu * u * my + u * u * by;
+        const bob = Math.sin(t * 1.5 + i + s) * 2;
+        ctx.fillStyle = cols[(s * 5 + i) % cols.length];
+        ell(ctx, lx, ly + 6 + bob, 4, 5); ctx.fill();
+        ctx.fillStyle = "rgba(255,240,200,0.5)";
+        ell(ctx, lx - 1, ly + 4 + bob, 1.5, 1.8); ctx.fill();
+      }
+    }
+  });
+}
+
+// the vet's weighing scale (still zone — Charlie sits ON it, so no collider)
+function propVetScale(x, y) {
+  addProp(x, y - 8, (ctx, t) => {
+    ctx.save();
+    ctx.translate(x, y);
+    shadow(ctx, 0, 3, 40, 12);
+    ctx.fillStyle = C_STONE_DK; rr(ctx, -40, -14, 80, 18, 6); ctx.fill();
+    ctx.fillStyle = C_STONE; rr(ctx, -40, -20, 80, 10, 5); ctx.fill();
+    ctx.fillStyle = "#9aa0a6"; rr(ctx, 30, -70, 8, 54, 3); ctx.fill();
+    ctx.fillStyle = PAL.white; ell(ctx, 34, -74, 16, 16); ctx.fill();
+    ctx.strokeStyle = PAL.vetTeal; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(34, -74, 16, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "#d6564a"; ctx.lineWidth = 2;
+    const a = -Math.PI / 2 + Math.sin(t * 2) * 0.3;
+    ctx.beginPath(); ctx.moveTo(34, -74); ctx.lineTo(34 + Math.cos(a) * 11, -74 + Math.sin(a) * 11); ctx.stroke();
+    ctx.restore();
+  });
+}
+
+// a plate on the counter end — the sandwich ITEM is spawned by content (no collider)
+function propPlate(x, y) {
+  addProp(x, y, (ctx) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = PAL.white; ell(ctx, 0, 0, 20, 8); ctx.fill();
+    ctx.fillStyle = "#e9e2d2"; ell(ctx, 0, -1, 14, 5); ctx.fill();
+    ctx.restore();
+  });
+}
+
+// (re)feed the static lamppost/window pools to Ambience. Ambience.set() wipes
+// its light list every day, so the engine must call this again after each set.
+World.registerNightLights = function () {
+  if (typeof Ambience === "undefined" || !Ambience.addLight) return;
+  for (const L of World.nightLights) Ambience.addLight(L.x, L.y, L.r, L.color);
+};
+
 // ---------------- assemble the world ----------------
 const GATE = { x: 1240, y1: 630, y2: 740 };
 
@@ -644,8 +1131,50 @@ World.gates = [
   { flag: "marketGateOpen", x: 2180, y: 1380,         w: 160, h: 40 },
 ];
 
+// deep-water colliders, rasterised straight from World.waterAt so the barrier
+// can never disagree with the wading test. The north-shore shallow crescent is
+// left open (no collider) so Charlie can wade in from the top.
+function addPondColliders() {
+  const x0 = 490, x1 = 1150, y0 = 1970, y1 = 2350, step = 26;
+  for (let cy = y0; cy < y1; cy += step) {
+    let start = null;
+    for (let cx = x0; cx < x1; cx += step) {
+      const deep = World.waterAt(cx + step / 2, cy + step / 2) === "deep";
+      if (deep) { if (start === null) start = cx; }
+      else if (start !== null) { addCollider(start, cy, cx - start, step); start = null; }
+    }
+    if (start !== null) addCollider(start, cy, x1 - start, step);
+  }
+}
+
+// little painted shop emblems (drawn on the wall between sign and awning)
+function iconSausage(ctx, x, y) {
+  ctx.save();
+  ctx.fillStyle = "#d07a58"; ctx.strokeStyle = "#b45f42"; ctx.lineWidth = 3; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(x, y, 12, 0.4, Math.PI * 2 - 0.4); ctx.stroke();
+  ctx.fillStyle = "#e79a86"; ell(ctx, x + 9, y - 8, 3, 3); ctx.fill();
+  ctx.restore();
+}
+function iconLoaf(ctx, x, y) {
+  ctx.save();
+  ctx.fillStyle = "#d9a55e"; ell(ctx, x, y, 14, 9); ctx.fill();
+  ctx.strokeStyle = "#b7863f"; ctx.lineWidth = 2;
+  for (let i = -1; i < 2; i++) { ctx.beginPath(); ctx.moveTo(x + i * 6 - 3, y - 6); ctx.lineTo(x + i * 6 + 3, y + 6); ctx.stroke(); }
+  ctx.restore();
+}
+function iconCup(ctx, x, y) {
+  ctx.save();
+  ctx.fillStyle = PAL.white; rr(ctx, x - 10, y - 8, 20, 16, [4, 4, 8, 8]); ctx.fill();
+  ctx.strokeStyle = "#b7a17e"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x + 12, y, 5, -1.2, 1.2); ctx.stroke();
+  ctx.strokeStyle = "rgba(180,150,110,0.7)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 3, y - 14); ctx.lineTo(x - 3, y - 10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + 3, y - 14); ctx.lineTo(x + 3, y - 10); ctx.stroke();
+  ctx.restore();
+}
+
 function buildWorld() {
   propHedges();
+  propInteriorHedge();      // the north/south divide, gated at 560–720 & 2180–2340
   propHouse(120, 120);
   propShed(950, 140);
   propBBQ(760, 470);
@@ -663,6 +1192,11 @@ function buildWorld() {
   propFenceV(1240, GATE.y2 + 10, 1330);
   propGate(1240, GATE.y1, GATE.y2);
 
+  // garden additions (expansion)
+  propClothesline(700, 950, 430);   // sock lives here on Day 1
+  propPorch(360, 470);              // awning + mat over the house door
+  propPartyLights();               // strung only when World.partyMode (Day 7)
+
   // street
   propBench(1620, 960);
   propCart(2080, 480);
@@ -674,7 +1208,38 @@ function buildWorld() {
   propBush(1800, 1120);
   propBush(2480, 460);
 
-  // vet
+  // vet + its expansion props
   propVet(2620, 200);
+  propVetScale(3150, 700);         // sit on the scale with dignity
+  propPlate(3020, 270);            // the receptionist's sandwich plate
+
+  // ---- park district (x 40–1680, y 1430–2760) ----
+  propOak(320, 1800);              // the great oak (squirrel's tree)
+  propPicnic(1300, 1720);          // blanket + hamper (picnickers are NPCs)
+  propBench(1550, 1900);
+  propBench(200, 2400);
+  propReeds(600, 2322);            // south + east shore reeds
+  propReeds(760, 2338);
+  propReeds(1010, 2318);
+  propReeds(1128, 2210);
+  propReeds(1132, 2070);
+  propReeds(520, 2238);
+  addPondColliders();              // deep-water barrier (fetch meadow stays clear)
+
+  // ---- high street district (x 1720–3360, y 1430–2760) ----
+  propShopFacade(1900, "BUTCHER", C_BUTCHER_WALL, "#d99a86", iconSausage);
+  propShopFacade(2350, "BAKERY",  C_BAKERY_WALL,  "#d8b87a", iconLoaf);
+  propShopFacade(2800, "CAFE",    C_CAFE_WALL,    "#8fc4ba", iconCup);
+  propStall(2000, 2400, "#e598b8");
+  propStall(2450, 2400, "#8fc4ba");
+  propFountain(2900, 2450);
+  propLamppost(1850, 1980);
+  propLamppost(2250, 2240);
+  propLamppost(2650, 1980);
+  propLamppost(3050, 2240);
+
+  // hand the static lamppost/window pools to Ambience (must be re-called after
+  // each Ambience.set — see integration notes)
+  World.registerNightLights();
 }
 buildWorld();

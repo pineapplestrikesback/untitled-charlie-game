@@ -53,6 +53,8 @@ const Chapters = (() => {
     G.advanceT = -1;
 
     Ambience.set(def.ambience || {});
+    // Ambience.set wipes the light pools — the world re-feeds its lampposts
+    if (World.registerNightLights) World.registerNightLights();
 
     // swap in this day's courage zones
     for (const k in COURAGE_ZONES) delete COURAGE_ZONES[k];
