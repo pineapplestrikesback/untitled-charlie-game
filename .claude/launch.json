@@ -4,7 +4,7 @@
     {
       "name": "charlie-game",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8641"],
+      "runtimeArgs": ["scripts/dev_server.py", "8641"],
       "port": 8641
     }
   ]

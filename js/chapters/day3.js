@@ -180,6 +180,9 @@ Chapters.register({
         g.completeTask("sandwich");
         say(NPCS.vetB, "such RESTRAINT. good girl.", 2.6);
         g.banner("the sandwich remains uneaten. a triumph of the will.");
+        // the receptionist wisely reclaims her lunch before the will wavers
+        const sw = g.items.find((i) => i.kind === "sandwich" && !i.held);
+        if (sw) g.removeItem(sw);
       },
     },
   },
