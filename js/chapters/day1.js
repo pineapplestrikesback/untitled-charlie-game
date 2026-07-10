@@ -106,8 +106,20 @@ Chapters.register({
     if (g.tasks.vacuum.done) { v.defeated = true; v.state = "docked"; v.x = 1065; v.y = 330; }
     const td = NPCS.tinydog;
     if (g.tasks.tinydog1.done && td.state === "idle") { td.state = "street"; td.x = 1870; td.y = 690; td.fled1 = true; }
+    else if (!g.tasks.tinydog1.done) {
+      // back to pestering the garden (a replayed later day may have moved it)
+      td.active = true; td.state = "idle"; td.x = 260; td.y = 960;
+      td.fled1 = false; td.fled2 = false; td.wanderT = 0;
+    }
+    // also reset the vacuum for a true fresh morning: replaying day 1 with the
+    // vacuum already docked would make its task uncompletable
+    if (!g.tasks.vacuum.done) {
+      v.defeated = false; v.active = true; v.state = "idle";
+      v.x = v.homeX; v.y = v.homeY;
+    }
     const pm = NPCS.postman;
     if (g.tasks.postman.done) { pm.everActive = true; pm.active = false; pm.x = -500; }
+    else { pm.everActive = false; pm.active = false; pm.barks = 0; pm.droppedLetter = false; pm.x = -300; pm.y = -300; }
 
     // ---- the pigeons: pecking the lawn, or long since scattered ----
     D1.pigeonsFled = g.tasks.pigeons.done ? 3 : 0;
