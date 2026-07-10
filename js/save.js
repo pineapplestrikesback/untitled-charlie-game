@@ -8,6 +8,7 @@ const Save = (() => {
       const payload = {
         v: 1,
         chapter: g.chapter,
+        finished: !!g.finished, // she did the whole week
         tasks: {},
         bones: Array.from(g.bones || []),
         charlie: { x: Math.round(g.charlie.x), y: Math.round(g.charlie.y) },

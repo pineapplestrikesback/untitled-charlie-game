@@ -98,6 +98,8 @@
   G.startEnding = () => {
     if (G.state === "ending") return;
     G.state = "ending";
+    G.finished = true;
+    Save.write(G); // remember the week is done — no dead "continue" later
     AudioKit.fanfare();
     G.spawnHearts(G.charlie.x, G.charlie.y - 80, 12);
     setTimeout(showEnding, 900);
@@ -214,7 +216,10 @@
   }
 
   // ---------------- title screen ----------------
-  const daySpawn = (n) => ({ 1: { x: 460, y: 880 }, 2: { x: 1700, y: 900 }, 3: { x: 1700, y: 900 } }[n] || { x: 460, y: 880 });
+  const daySpawn = (n) => ({
+    1: { x: 460, y: 880 }, 2: { x: 1700, y: 900 }, 3: { x: 1700, y: 900 },
+    4: { x: 640, y: 1500 }, 5: { x: 2260, y: 1500 },
+  }[n] || { x: 460, y: 880 });
 
   function hideTitle() { document.getElementById("title-screen").classList.add("hidden"); }
 
@@ -232,8 +237,20 @@
     tb.innerHTML = "";
     if (!Save.has()) { tb.classList.add("hidden"); return; }
     const d = Save.read();
-    press.textContent = isTouch ? "tap to continue" : "press any key to continue";
     tb.classList.remove("hidden");
+    if (d.finished) {
+      // the week is complete — offer replays, not a dead "continue"
+      press.textContent = isTouch ? "tap to relive the week" : "press any key to relive the week";
+      tb.appendChild(mkBtn("▶ play again (day 1)", "primary", () => replayDay(1)));
+      tb.appendChild(mkBtn("＋ fresh start (clears bones)", "small", newGame));
+      const chips = document.createElement("div");
+      chips.className = "chips";
+      const top = Math.max(...Object.keys(TASK_DEFS).map(Number));
+      for (let day = 1; day <= top; day++) chips.appendChild(mkBtn("day " + day, "small", () => replayDay(day)));
+      tb.appendChild(chips);
+      return;
+    }
+    press.textContent = isTouch ? "tap to continue" : "press any key to continue";
     tb.appendChild(mkBtn("▶ continue (day " + d.chapter + ")", "primary", continueGame));
     tb.appendChild(mkBtn("＋ new game", "small", newGame));
     if (d.chapter > 1) {
@@ -244,7 +261,12 @@
     }
   }
 
-  function titleKey() { if (Save.has()) continueGame(); else newGame(); }
+  function titleKey() {
+    const d = Save.read();
+    if (d && d.finished) replayDay(1);
+    else if (d) continueGame();
+    else newGame();
+  }
 
   function resetCharlie(x, y) {
     const C = G.charlie;
@@ -262,6 +284,7 @@
     Save.clear();
     hideTitle();
     G.state = "play";
+    G.finished = false;
     initTasks(G);
     G.items = []; G.bones = new Set(); G.dug = new Set();
     G.charlie.hat = null;
@@ -276,6 +299,7 @@
     if (!d) { newGame(); return; }
     hideTitle();
     G.state = "play";
+    G.finished = !!d.finished;
     initTasks(G);
     for (const id in d.tasks) if (G.tasks[id]) G.tasks[id].done = !!d.tasks[id];
     G.bones = new Set(d.bones || []);
@@ -305,6 +329,7 @@
     for (const id in TASK_DEFS)
       if (+id < n) for (const [tid] of TASK_DEFS[id].tasks) if (G.tasks[tid]) G.tasks[tid].done = true;
     const saved = Save.read();
+    G.finished = !!(saved && saved.finished);
     G.bones = new Set((saved && saved.bones) || []);
     G.dug = new Set((saved && saved.bones) || []);
     G.items = [];
@@ -627,12 +652,16 @@
   function showEnding() {
     const lines = [
       "she stole the chicken.",
-      "she defended the house.",
+      "she defended the house. repeatedly. professionally.",
       "she was helpful. mostly.",
-      "she was scared — and she powered through anyway.",
+      "she made a friend at the park. it honked at her.",
+      "she carried a kitten through a storm.",
+      "she was scared — and she powered through anyway. every time.",
       "she got the biscuit. she earned the biscuit.",
       "",
-      `bones found: ${G.bones.size}/14`,
+      G.bones.size >= 14
+        ? "bones found: 14/14. every single one."
+        : `bones found: ${G.bones.size}/14`,
       "",
       "for Charlie 🐾",
       "defender of the house, connoisseur of chicken and ice cream,",
