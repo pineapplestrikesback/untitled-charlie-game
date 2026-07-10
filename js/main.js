@@ -126,7 +126,80 @@
   window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener("pointerdown", () => {
     if (G.state === "title") startGame();
+    else if (G.state === "ending" && G.endShownAt && performance.now() - G.endShownAt > 1500)
+      location.reload();
   });
+
+  // ---------------- touch controls ----------------
+  const isTouch = window.matchMedia("(pointer: coarse)").matches ||
+                  "ontouchstart" in window || location.search.includes("touch");
+  G.touch = { id: null, sx: 0, sy: 0, dx: 0, dy: 0, active: false };
+  if (isTouch) {
+    document.getElementById("touch-ui").classList.remove("hidden");
+    document.getElementById("todo-hint").classList.add("hidden");
+    document.querySelector("#title-screen .press").textContent = "tap to start";
+    document.querySelector("#title-screen .controls").textContent =
+      "drag — move · WOOF! — bark · ✋ — grab · 📝 — to-do list";
+    document.getElementById("ending-restart").textContent = "tap to play again";
+
+    const joy = document.getElementById("joy");
+    const knob = document.getElementById("joy-knob");
+    const JR = 52; // joystick radius in px
+
+    canvas.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      if (G.state === "title") { startGame(); return; }
+      if (G.state === "ending") {
+        if (G.endShownAt && performance.now() - G.endShownAt > 1500) location.reload();
+        return;
+      }
+      if (G.touch.id !== null) return;
+      const t = e.changedTouches[0];
+      G.touch.id = t.identifier;
+      G.touch.sx = t.clientX; G.touch.sy = t.clientY;
+      G.touch.dx = 0; G.touch.dy = 0; G.touch.active = true;
+      joy.classList.remove("hidden");
+      joy.style.left = t.clientX + "px";
+      joy.style.top = t.clientY + "px";
+      knob.style.transform = "translate(-50%, -50%)";
+    }, { passive: false });
+
+    canvas.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier !== G.touch.id) continue;
+        let dx = (t.clientX - G.touch.sx) / JR;
+        let dy = (t.clientY - G.touch.sy) / JR;
+        const m = Math.hypot(dx, dy);
+        if (m > 1) { dx /= m; dy /= m; }
+        G.touch.dx = dx; G.touch.dy = dy;
+        knob.style.transform = `translate(calc(-50% + ${dx * JR}px), calc(-50% + ${dy * JR}px))`;
+      }
+    }, { passive: false });
+
+    const endTouch = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier !== G.touch.id) continue;
+        G.touch.id = null; G.touch.active = false;
+        G.touch.dx = 0; G.touch.dy = 0;
+        joy.classList.add("hidden");
+      }
+    };
+    canvas.addEventListener("touchend", endTouch);
+    canvas.addEventListener("touchcancel", endTouch);
+
+    const bindBtn = (id, fn) => {
+      document.getElementById(id).addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (G.state === "title") { startGame(); return; }
+        if (G.state === "play") fn();
+      }, { passive: false });
+    };
+    bindBtn("btn-bark", bark);
+    bindBtn("btn-grab", grabOrDrop);
+    bindBtn("btn-todo", toggleTodo);
+  }
 
   function startGame() {
     AudioKit.ensure();
@@ -223,7 +296,14 @@
       // movement
       let mx = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
       let my = (keys["s"] || keys["arrowdown"] ? 1 : 0) - (keys["w"] || keys["arrowup"] ? 1 : 0);
-      const sprint = keys["shift"];
+      let sprint = keys["shift"];
+      if (G.touch.active) {
+        const m = Math.hypot(G.touch.dx, G.touch.dy);
+        if (m > 0.18) {
+          mx = G.touch.dx; my = G.touch.dy;
+          if (m > 0.92) sprint = true; // push to the edge for zoomies
+        }
+      }
       const len = Math.hypot(mx, my);
       C.movingNow = len > 0;
       if (len > 0) {
@@ -400,6 +480,7 @@
       holder.appendChild(div);
     });
     document.getElementById("ending-screen").classList.remove("hidden");
+    G.endShownAt = performance.now();
   }
 
   // ---------------- render ----------------
@@ -410,7 +491,7 @@
       canvas.width = cw * dpr;
       canvas.height = ch * dpr;
     }
-    G.cam.zoom = Math.max(0.62, Math.min(1.25, ch / 860));
+    G.cam.zoom = Math.max(0.5, Math.min(1.25, Math.min(ch / 860, cw / 720)));
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -493,6 +574,7 @@
   }
 
   // ---------------- loop ----------------
+  // rAF when visible; timer fallback when the tab is hidden/throttled
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -500,7 +582,15 @@
     const t = now / 1000;
     update(dt, t);
     render(t);
-    requestAnimationFrame(frame);
+    scheduleFrame();
   }
-  requestAnimationFrame(frame);
+  function scheduleFrame() {
+    if (document.hidden) setTimeout(() => frame(performance.now()), 33);
+    else requestAnimationFrame(frame);
+  }
+  document.addEventListener("visibilitychange", () => {
+    // wake the rAF chain promptly when we become visible again
+    if (!document.hidden) last = performance.now();
+  });
+  scheduleFrame();
 })();

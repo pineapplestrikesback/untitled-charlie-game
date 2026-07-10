@@ -213,3 +213,63 @@ html, body {
 }
 #ending-lines .line { opacity: 0; animation: lineIn 0.8s ease forwards; }
 @keyframes lineIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ------- touch controls ------- */
+#touch-ui, #touch-ui * {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#joy {
+  position: absolute;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: rgba(253, 248, 236, 0.2);
+  border: 2px solid rgba(253, 248, 236, 0.55);
+  transform: translate(-50%, -50%);
+  pointer-events: none !important;
+}
+#joy-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: rgba(253, 248, 236, 0.85);
+  box-shadow: 0 3px 10px rgba(50, 40, 20, 0.3);
+  transform: translate(-50%, -50%);
+}
+
+#touch-buttons {
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+#touch-buttons button {
+  border: none;
+  border-radius: 50%;
+  background: rgba(253, 248, 236, 0.88);
+  color: var(--ink);
+  font-family: "Avenir Next", "Trebuchet MS", sans-serif;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(50, 40, 20, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#touch-buttons button:active {
+  transform: scale(0.92);
+  background: rgba(253, 248, 236, 1);
+}
+#btn-bark { width: 94px; height: 94px; font-size: 18px; }
+#btn-grab { width: 68px; height: 68px; font-size: 26px; }
+#btn-todo { width: 54px; height: 54px; font-size: 22px; }
