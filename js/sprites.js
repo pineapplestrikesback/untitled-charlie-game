@@ -879,6 +879,7 @@ function drawVacuum(ctx, x, y, t, o = {}) {
 
 // ===================== ITEMS =====================
 function drawItemIcon(ctx, kind, x, y, t, held = false) {
+  if (kind === "kittenItem" && !held) return; // ground kitten is an NPC; no ghost shadow
   ctx.save();
   ctx.translate(x, y);
   if (!held) {
