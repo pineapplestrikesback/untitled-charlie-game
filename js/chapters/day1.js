@@ -120,6 +120,12 @@ Chapters.register({
     const pm = NPCS.postman;
     if (g.tasks.postman.done) { pm.everActive = true; pm.active = false; pm.x = -500; }
     else { pm.everActive = false; pm.active = false; pm.barks = 0; pm.droppedLetter = false; pm.x = -300; pm.y = -300; }
+    // the dropped letter must survive a restore until it's delivered — the
+    // postman won't be coming back to drop another one
+    if (g.tasks.postman.done && !g.tasks.letter.done && g.charlie.carrying !== "letter"
+        && !g.items.some((i) => i.kind === "letter")) {
+      g.dropItem("letter", 450, 630); // where he fled from, mail abandoned
+    }
 
     // ---- the pigeons: pecking the lawn, or long since scattered ----
     D1.pigeonsFled = g.tasks.pigeons.done ? 3 : 0;

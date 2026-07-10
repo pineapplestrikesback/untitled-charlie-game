@@ -53,10 +53,13 @@ Chapters.register({
       // no intro on restore, so put the humans where the convoy would leave them
       const man = NPCS.man; man.state = "idle"; man.wp = 0; man.x = 2545; man.y = 590; man.dir = -1;
       const lady = NPCS.lady; lady.state = "idle"; lady.wp = 0; lady.x = 2545; lady.y = 790; lady.dir = -1;
-      // the biscuit is waiting by the counter if the checkup's done but it's unclaimed
-      if (g.tasks.checkup.done && !g.tasks.biscuit.done && g.charlie.carrying !== "biscuit"
-          && !g.itemAt("biscuit", 3140, 420, 8)) {
-        g.dropItem("biscuit", 3140, 420);
+      // the biscuit must survive any restore until it's HOME — carrying isn't
+      // persisted, so a quit after collecting it would otherwise strand the day
+      if (g.tasks.checkup.done && !g.tasks.home.done && g.charlie.carrying !== "biscuit"
+          && !g.items.some((i) => i.kind === "biscuit")) {
+        // back on the counter pre-collection; by Charlie's paws post-collection
+        if (g.tasks.biscuit.done) g.dropItem("biscuit", g.charlie.x + 30, g.charlie.y);
+        else g.dropItem("biscuit", 3140, 420);
       }
     } else {
       // a fresh afternoon: everyone starts in the garden, for the long walk out
