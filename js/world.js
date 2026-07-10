@@ -82,14 +82,24 @@ function drawGround(ctx, t) {
   ctx.fillStyle = PAL.grass;
   ctx.fillRect(0, 0, World.width, World.height);
 
-  // mottled grass blobs — deterministic, camera-culled, scaled to the (now 2×) world
-  const blobN = Math.round(220 * World.height / 1400);
-  for (let i = 0; i < blobN; i++) {
-    const gx = srand(i) * World.width;
-    const gy = srand(i + 500) * World.height;
-    if (!inView(gx, gy, 90)) continue;
-    ctx.fillStyle = i % 2 ? PAL.grass2 : "#c0e0a8";
-    ell(ctx, gx, gy, 30 + srand(i + 900) * 60, 14 + srand(i + 1300) * 24);
+  // mottled grass blobs — positions are static, so compute them exactly once
+  if (!World._blobs) {
+    World._blobs = [];
+    const blobN = Math.round(220 * World.height / 1400);
+    for (let i = 0; i < blobN; i++) {
+      World._blobs.push({
+        x: srand(i) * World.width,
+        y: srand(i + 500) * World.height,
+        rx: 30 + srand(i + 900) * 60,
+        ry: 14 + srand(i + 1300) * 24,
+        alt: i % 2,
+      });
+    }
+  }
+  for (const b of World._blobs) {
+    if (!inView(b.x, b.y, 90)) continue;
+    ctx.fillStyle = b.alt ? PAL.grass2 : "#c0e0a8";
+    ell(ctx, b.x, b.y, b.rx, b.ry);
     ctx.fill();
   }
 
@@ -132,15 +142,19 @@ function drawGround(ctx, t) {
   // (no grass sprouting out of the water).
   ctx.strokeStyle = "rgba(110, 150, 85, 0.7)";
   ctx.lineWidth = 2;
-  const tuftN = Math.round(140 * World.height / 1400);
-  for (let i = 0; i < tuftN; i++) {
-    const gx = srand(i + 2000) * World.width;
-    const gy = srand(i + 2600) * World.height;
-    if (!inView(gx, gy, 30)) continue;
-    const sway = Math.sin(t * 1.5 + i) * 1.5;
+  if (!World._tufts) {
+    World._tufts = [];
+    const tuftN = Math.round(140 * World.height / 1400);
+    for (let i = 0; i < tuftN; i++) {
+      World._tufts.push({ x: srand(i + 2000) * World.width, y: srand(i + 2600) * World.height, i });
+    }
+  }
+  for (const tf of World._tufts) {
+    if (!inView(tf.x, tf.y, 30)) continue;
+    const sway = Math.sin(t * 1.5 + tf.i) * 1.5;
     ctx.beginPath();
-    ctx.moveTo(gx, gy);
-    ctx.quadraticCurveTo(gx + sway, gy - 7, gx + sway * 1.6, gy - 12);
+    ctx.moveTo(tf.x, tf.y);
+    ctx.quadraticCurveTo(tf.x + sway, tf.y - 7, tf.x + sway * 1.6, tf.y - 12);
     ctx.stroke();
   }
 

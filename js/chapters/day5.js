@@ -131,7 +131,7 @@ Chapters.register({
     // a forward-advance start leaves Charlie in the park, already y>1900) ----
     if (!g.tasks.gomarket.done && World.marketGateOpen && C.x > 1780 && C.y > 1920) {
       g.completeTask("gomarket");
-      g.banner("into the market. so many smells. so little time.");
+      g.banner("into the market. sausages. everywhere. focus, Charlie.");
     }
 
     // ---- wallet: sniff it out by stall 2, carry it to the tourist ----

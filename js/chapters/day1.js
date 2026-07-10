@@ -66,7 +66,7 @@ Chapters.register({
     ["laundry0", "helpfully redistribute a sock"],
     ["tinydog1", "escort the tiny dog off the property"],
     ["vacuum",   "be brave about the robot vacuum"],
-    ["trowel",   "help find the missing trowel"],
+    ["trowel",   "help find the missing trowel (you buried it)"],
   ],
 
   items: [

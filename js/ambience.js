@@ -303,15 +303,21 @@ const Ambience = (() => {
       ctx.fillRect(0, 0, W, H);
     }
 
-    // gentle vignette, always on — deepens a touch for darker moods
+    // gentle vignette, always on — deepens a touch for darker moods.
+    // the gradient is cached: rebuild only when the canvas or mood shifts.
     const outer = 0.16 + state.atmos * 0.5;
-    const g2 = ctx.createRadialGradient(
-      W / 2, H / 2, Math.min(W, H) * 0.42,
-      W / 2, H / 2, Math.max(W, H) * 0.72
-    );
-    g2.addColorStop(0, "rgba(30, 30, 20, 0)");
-    g2.addColorStop(1, `rgba(24, 26, 30, ${outer.toFixed(3)})`);
-    ctx.fillStyle = g2;
+    const vigKey = W + "x" + H + "@" + outer.toFixed(3);
+    if (state._vigKey !== vigKey) {
+      const g2 = ctx.createRadialGradient(
+        W / 2, H / 2, Math.min(W, H) * 0.42,
+        W / 2, H / 2, Math.max(W, H) * 0.72
+      );
+      g2.addColorStop(0, "rgba(30, 30, 20, 0)");
+      g2.addColorStop(1, `rgba(24, 26, 30, ${outer.toFixed(3)})`);
+      state._vigKey = vigKey;
+      state._vigGrad = g2;
+    }
+    ctx.fillStyle = state._vigGrad;
     ctx.fillRect(0, 0, W, H);
 
     // rain streaks — one batched path, slanted by wind, scrolling with time.

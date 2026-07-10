@@ -63,9 +63,9 @@ Chapters.register({
   ambience: { light: "noon", weather: null, mood: "street" },
 
   tasks: [
-    ["ball",     "help the kid find their ball"],
+    ["ball",     "return the kid's ball (a professional retrieval)"],
     ["granny",   "say hi to the bench granny"],
-    ["coin",     "help find the vendor's lucky coin"],
+    ["coin",     "find the vendor's lucky coin (it rolled. coins roll.)"],
     ["mailvan",  "bark at the mail van (it deserves it)"],
     ["walkkid",  "walk the kid home like a professional"],
     ["tinydog2", "see off the tiny dog. again."],

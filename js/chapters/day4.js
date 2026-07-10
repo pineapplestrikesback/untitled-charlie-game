@@ -46,7 +46,7 @@ Chapters.register({
     ["goose2",   "pay your respects to the horrible goose"],
     ["sausage",  "acquire the picnic sausage"],
     ["wade",     "test the water (for safety reasons)"],
-    ["glasses",  "find the old man's glasses"],
+    ["glasses",  "find the old man's glasses (he's squinting terribly)"],
     ["shake",    "shake dry next to someone (accidentally)"],
   ],
 
@@ -68,9 +68,10 @@ Chapters.register({
     { do: (g) => { World.parkGateOpen = true; if (AudioKit.poke) AudioKit.poke(0.4); } },
     { walk: ["man", 660, 1360, 200] },
     { do: (g) => {
+        // flanking the blanket, clear of the picnickers already sitting on it
         const m = NPCS.man, l = NPCS.lady;
-        m.x = D4POS.blanket[0] - 40; m.y = D4POS.blanket[1] + 6; m.dir = -1; m.state = "idle"; m.timer = 1e9;
-        l.x = D4POS.blanket[0] + 46; l.y = D4POS.blanket[1] + 30; l.dir = -1; l.state = "idle"; l.timer = 1e9;
+        m.x = D4POS.blanket[0] - 118; m.y = D4POS.blanket[1] + 44; m.dir = 1; m.state = "idle"; m.timer = 1e9;
+        l.x = D4POS.blanket[0] + 124; l.y = D4POS.blanket[1] + 58; l.dir = -1; l.state = "idle"; l.timer = 1e9;
     } },
     { banner: "off to the park — through the new gap." },
     { panBack: true },
@@ -99,8 +100,8 @@ Chapters.register({
     man.state = "idle"; man.timer = 1e9; man.wp = 0; man.dir = -1;
     lady.state = "idle"; lady.timer = 1e9; lady.wp = 0; lady.dir = -1;
     if (restored) {
-      man.x = D4POS.blanket[0] - 40; man.y = D4POS.blanket[1] + 6;
-      lady.x = D4POS.blanket[0] + 46; lady.y = D4POS.blanket[1] + 30;
+      man.x = D4POS.blanket[0] - 118; man.y = D4POS.blanket[1] + 44; man.dir = 1;
+      lady.x = D4POS.blanket[0] + 124; lady.y = D4POS.blanket[1] + 58;
     } else {
       man.x = 700; man.y = 560; lady.x = 450; lady.y = 560;  // in the garden, pre-stroll
     }
@@ -154,7 +155,9 @@ Chapters.register({
     }
 
     // ---- fetch: the kid lobs the ball into the meadow ×3; you bring it back ----
-    if (!g.tasks.fetch.done) {
+    // (waits for gopark so the first throw doesn't happen while Charlie's still
+    // in the garden watching the title card)
+    if (!g.tasks.fetch.done && g.tasks.gopark.done) {
       const kid = NPCS.kid;
       const ball = g.items.find((i) => i.kind === "ball");
       if (ball) {
@@ -315,13 +318,12 @@ Chapters.register({
 // all default to active:false, so they draw & think only once onEnter wakes them.
 
 // the old man on the pond bench — squinting until his glasses come home
-addNPC("oldMan", {
-  active: false, bubbleY: 118,
+addNPC("oldMan", { chapter: 4,   active: false, bubbleY: 118,
   spec: { shirt: "#7f8a72", pants: "#5a5148", hair: "#cfc7bd", elderly: true },
 });
 
 // the awake picnicker: guards the sausage, but a far-off woof turns their head
-addNPC("picnicA", {
+addNPC("picnicA", { chapter: 4,
   active: false, bubbleY: 112, distractT: 0, lookX: 0,
   spec: { shirt: "#c98a5a", pants: "#5a6a7a", hair: "#4a3a28" },
   update: (dt, t, g) => {
@@ -333,7 +335,7 @@ addNPC("picnicA", {
 });
 
 // the snoozing picnicker: does absolutely nothing, gloriously
-addNPC("picnicB", {
+addNPC("picnicB", { chapter: 4,
   active: false, bubbleY: 108, snoreT: 2,
   spec: { shirt: "#8a7ab0", pants: "#6a5c4a", hairStyle: "bun", hair: "#5a4230" },
   update: (dt, t, g) => {
@@ -345,7 +347,7 @@ addNPC("picnicB", {
 });
 
 // the squirrel: bolts for the oak the instant Charlie gets close, then scolds
-addNPC("squirrel", {
+addNPC("squirrel", { chapter: 4,
   active: false, kind: "squirrel", bubbleY: 44, atOak: false, spooked: false, bounding: false,
   update: (dt, t, g) => {
     const n = NPCS.squirrel, C = g.charlie;
@@ -380,10 +382,10 @@ function d4DuckUpdate(n, dt, g) {
     if (Math.hypot(g.charlie.x - n.x, g.charlie.y - n.y) < 520 && AudioKit.quack) AudioKit.quack();
   }
 }
-addNPC("duck1", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck1, dt, g) });
-addNPC("duck2", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck2, dt, g) });
-addNPC("duck3", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck3, dt, g) });
-addNPC("duck4", { active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck4, dt, g) });
+addNPC("duck1", { chapter: 4, active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck1, dt, g) });
+addNPC("duck2", { chapter: 4, active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck2, dt, g) });
+addNPC("duck3", { chapter: 4, active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck3, dt, g) });
+addNPC("duck4", { chapter: 4, active: false, kind: "duck", swimming: true, bubbleY: 40, update: (dt, t, g) => d4DuckUpdate(NPCS.duck4, dt, g) });
 
 // THE GOOSE — south-shore patrol, HONKs when Charlie's close, nods once bested
 function d4goosePatrol(n, dt) {
@@ -391,7 +393,7 @@ function d4goosePatrol(n, dt) {
   if (n.patT <= 0) { n.patT = 2 + Math.random() * 2.5; n.tx = 580 + Math.random() * 90; }
   stepToward(n, n.tx != null ? n.tx : D4POS.goose[0], D4POS.goose[1], 24, dt);
 }
-addNPC("gooseD4", {
+addNPC("gooseD4", { chapter: 4,
   active: false, kind: "goose", bubbleY: 70, state: "patrol",
   menacing: true, honking: false, nodded: false, honkT: 0, patT: 0,
   update: (dt, t, g) => {

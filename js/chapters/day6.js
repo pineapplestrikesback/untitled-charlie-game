@@ -40,7 +40,7 @@ Chapters.register({
     ["thunder",     "be brave about the thunder"],
     ["kitten",      "find the kitten before the rain gets serious"],
     ["tinydoghome", "the tiny dog is lost and scared. be the bigger dog"],
-    ["flashlight",  "power's out — find the flashlight"],
+    ["flashlight",  "power's out — find the torch"],
     ["porch",       "keep your humans company until it passes"],
     ["chicken6",    "receive the gratitude chicken"],
   ],
@@ -245,7 +245,7 @@ Chapters.register({
     if (!g.tasks.flashlight.done && C.carrying === "flashlight" && near(NPCS.man.x, NPCS.man.y, 95)) {
       g.takeCarried();
       g.completeTask("flashlight");
-      say(NPCS.man, "my hero. my flashlight-retrieving hero.", 3.2);
+      say(NPCS.man, "my hero. my torch-retrieving hero.", 3.2);
       AudioKit.hearts();
       g.spawnHearts(C.x, C.y - 60, 6);
     }
@@ -315,7 +315,7 @@ Chapters.register({
       World.registerNightLights();
       say(NPCS.man, "…and there go the lights.", 2.6);
       say(NPCS.lady, "the torch is in the shed. somewhere.", 3);
-      g.banner("power's out. there's a flashlight buried by the shed. sniff it out.");
+      g.banner("power's out. the torch is buried by the shed. sniff it out.");
     }
     // torch retrieved → everyone huddles on the porch
     if (id === "flashlight") D6.manJob = "toPorch";

@@ -153,10 +153,14 @@ const Scents = {
 const DigSpots = {
   DIG_R: 46,
 
-  active(g) {
+  // iterate every dig spot without allocating a merged array each frame
+  // (chapter digs may be dynamic getters, so nothing here can be cached)
+  each(g, fn) {
+    for (const d of BONES) { const r = fn(d); if (r !== undefined) return r; }
     const c = Chapters.current();
     const digs = c && c.digs ? c.digs : [];
-    return BONES.concat(digs);
+    for (const d of digs) { const r = fn(d); if (r !== undefined) return r; }
+    return undefined;
   },
 
   gone(g, d) {
@@ -167,11 +171,12 @@ const DigSpots = {
   // a mound Charlie is standing on and could dig right now
   under(g) {
     const C = g.charlie;
-    for (const d of this.active(g)) {
-      if (this.gone(g, d)) continue;
+    const hit = this.each(g, (d) => {
+      if (this.gone(g, d)) return undefined;
       if (Math.hypot(C.x - d.x, C.y - d.y) < this.DIG_R) return d;
-    }
-    return null;
+      return undefined;
+    });
+    return hit || null;
   },
 
   visible(g, d) {
@@ -196,9 +201,9 @@ const DigSpots = {
   },
 
   draw(ctx, t, g) {
-    for (const d of this.active(g)) {
-      if (this.gone(g, d)) continue;
-      if (!this.visible(g, d)) continue;
+    this.each(g, (d) => {
+      if (this.gone(g, d)) return undefined;
+      if (!this.visible(g, d)) return undefined;
       const C = g.charlie;
       const near = Math.hypot(C.x - d.x, C.y - d.y) < this.DIG_R;
       // two soft soil ellipses
@@ -221,6 +226,7 @@ const DigSpots = {
         ctx.fillText("✦", d.x + 12, d.y - 8 + Math.sin(t * 2) * 2);
         ctx.restore();
       }
-    }
+      return undefined;
+    });
   },
 };

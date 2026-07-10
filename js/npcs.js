@@ -378,6 +378,9 @@ function handleBark(g) {
 // data-driven: iterate NPCS, dispatch on a per-npc draw override or `kind`.
 // inactive NPCs are skipped; the default is drawn (humans via spec).
 function drawOneNPC(ctx, n, t) {
+  // day-locked NPCs (n.chapter) only render on their own day, even if a day
+  // transition forgot to deactivate them
+  if (n.chapter && G.chapter !== n.chapter) return;
   if (n.draw) {
     n.draw(ctx, n, t);
   } else {
@@ -409,6 +412,8 @@ function drawNPCs(list, t) {
   for (const key in NPCS) {
     const n = NPCS[key];
     if (n.active === false) continue;
+    if (n.chapter && G.chapter !== n.chapter) continue;   // day-locked, wrong day
+    if (!inView(n.x, n.y, 320)) continue;                 // far off-camera
     out.push({ y: n.y, draw: (ctx) => drawOneNPC(ctx, n, t) });
   }
   return out;

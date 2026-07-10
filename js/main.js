@@ -656,6 +656,7 @@
       "she was helpful. mostly.",
       "she made a friend at the park. it honked at her.",
       "she carried a kitten through a storm.",
+      "she had a birthday. everyone came. even the goose.",
       "she was scared — and she powered through anyway. every time.",
       "she got the biscuit. she earned the biscuit.",
       "",
@@ -702,7 +703,8 @@
 
     // y-sorted drawing: props + npcs + items + charlie
     const drawables = [];
-    for (const p of World.props) drawables.push(p);
+    // static props are anchored; a generous pad covers the widest ones (the vet)
+    for (const p of World.props) if (inView(p.x, p.y, 480)) drawables.push(p);
     for (const d of drawNPCs(NPCS, t)) drawables.push(d);
     for (const it of G.items) {
       if (it.held) continue;

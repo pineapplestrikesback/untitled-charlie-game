@@ -41,7 +41,7 @@ with WOOF! / grab / sniff / to-do buttons on screen.
 - **Day 4 — the park.** Fetch (you make the rules). Ducks. A squirrel. The picnic
   sausage. And a horrible goose — one professional to another.
 - **Day 5 — market day.** Sit nicely outside the butcher. Return a lost wallet.
-  Pose majestically for a tourist. Carry the baguette home with honor.
+  Pose majestically for a tourist. Carry the baguette home with honour.
 - **Day 6 — the storm.** Rescue the laundry. Be brave about the thunder. Find the
   kitten before the rain gets serious. Be the bigger dog.
 - **Day 7 — a very good day.** The humans are being suspicious. Deliver the
