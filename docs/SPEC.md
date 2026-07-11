@@ -14,7 +14,9 @@ who *helps*. Nothing mean, nothing grim. The player should finish each day smili
 the house; hates small dogs (but grows: Day 6 has her helping one); gets scared easily
 but is brave and powers through (courage meter is the signature mechanic); very
 helpful; afraid of the vet but loves the ladies there; always earns her biscuit;
-"briefly a bit of a dickhead, forever a very good girl."
+forever a very good girl. (The "bit of a dickhead" quote is about UGG's GOOSE, not
+Charlie — the whole premise is "UGG, but instead of a malicious goose, a good doggy."
+Charlie is never written as mean; her mischief is always well-intentioned.)
 
 ## 2. What good looks like (the quality bar)
 

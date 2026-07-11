@@ -666,7 +666,7 @@
       "",
       "for Charlie 🐾",
       "defender of the house, connoisseur of chicken and ice cream,",
-      "briefly a bit of a dickhead, forever a very good girl.",
+      "never a dickhead (that's the goose's department), forever a very good girl.",
     ];
     const holder = document.getElementById("ending-lines");
     holder.innerHTML = "";

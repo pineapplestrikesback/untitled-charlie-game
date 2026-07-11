@@ -56,13 +56,69 @@ const AudioKit = (() => {
   }
 
   // ---- sfx ----
+  // one synthesized "woof": a sawtooth glottal source with a rise-then-fall
+  // pitch contour, ~35Hz amplitude roughness (the growly grain), shaped by two
+  // swept bandpass formants (the "w→OO→f" of a real bark), plus breath noise.
+  function woofOnce(t, f0, dur, loud) {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(f0 * 0.8, t);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.5, t + 0.035);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 0.62, t + dur);
+
+    // roughness: a subaudio flutter on the source gain
+    const rough = ctx.createGain();
+    rough.gain.value = 0.8;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 30 + Math.random() * 14;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 0.3;
+    lfo.connect(lfoDepth).connect(rough.gain);
+
+    // vocal tract: two formants that open into the "OO" and close on the "f".
+    // envelope holds through the vowel, then lets go — a woof, not a tick.
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(loud, t + 0.014);
+    env.gain.linearRampToValueAtTime(loud * 0.55, t + dur * 0.7);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.09);
+    const drift = 0.92 + Math.random() * 0.16;   // each woof's mouth is its own
+    [[340 * drift, 560 * drift, 390 * drift, 7, 1.0],
+     [760 * drift, 1150 * drift, 820 * drift, 8, 0.55]].forEach(([a, b, c, q, w]) => {
+      const f = ctx.createBiquadFilter();
+      f.type = "bandpass";
+      f.Q.value = q;
+      f.frequency.setValueAtTime(a, t);
+      f.frequency.exponentialRampToValueAtTime(b, t + 0.05);
+      f.frequency.exponentialRampToValueAtTime(c, t + dur);
+      const fg = ctx.createGain();
+      fg.gain.value = w * 3.4;                   // make up the bandpass loss
+      osc.connect(rough).connect(f).connect(fg).connect(env);
+    });
+    // a little chest under it: the raw source, low-passed, quiet
+    const chest = ctx.createBiquadFilter();
+    chest.type = "lowpass"; chest.frequency.value = 240; chest.Q.value = 0.6;
+    const cg = ctx.createGain(); cg.gain.value = 0.9;
+    osc.connect(rough).connect(chest).connect(cg).connect(env);
+    env.connect(master);
+
+    // the breathy front edge, and a tiny "f" puff at the tail
+    noiseBurst(t, 0.05, loud * 0.28, 1100);
+    noiseBurst(t + dur - 0.015, 0.05, loud * 0.1, 2100);
+
+    osc.start(t); lfo.start(t);
+    osc.stop(t + dur + 0.12); lfo.stop(t + dur + 0.12);
+  }
+
   function bark(big = true) {
     ensure();
     const t = ctx.currentTime;
-    // a woof: low pitch drop + throaty noise
-    blip(big ? 190 : 420, t, 0.13, "sawtooth", 0.16, big ? 82 : 260);
-    blip(big ? 130 : 330, t + 0.01, 0.11, "square", 0.07, big ? 70 : 220);
-    noiseBurst(t, 0.09, 0.12, big ? 500 : 1400);
+    const f0 = (big ? 1 : 2.1) * (96 + Math.random() * 28);  // GSD sits low
+    const dur = 0.15 + Math.random() * 0.05;
+    woofOnce(t, f0, dur, 0.5);
+    // now and then she doubles up — "wuff-WUFF" — a touch higher and softer
+    if (Math.random() < 0.22)
+      woofOnce(t + dur + 0.07 + Math.random() * 0.04, f0 * 1.12, dur * 0.9, 0.34);
     poke(0.5);
   }
 
@@ -310,6 +366,7 @@ const AudioKit = (() => {
       octaveChance: 0.15, octaveLen: 2.0, octaveVol: 0.02,
       tempoBusy: 260, tempoCalm: 560,
       musicVol: 0.9,
+      chords: [0, 2], chordEvery: 10, restChance: 0.22,  // hesitant: two chords, long breaths
     },
     park: { // major, lilting
       scale: [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880],
@@ -320,6 +377,7 @@ const AudioKit = (() => {
       octaveChance: 0.22, octaveLen: 1.6, octaveVol: 0.025,
       tempoBusy: 190, tempoCalm: 400,
       musicVol: 1,
+      chords: [0, 3, 4, 1], chordEvery: 10, accent: 3,   // the lilt is a waltz
     },
     market: { // busy, staccato
       scale: [329.63, 370, 415.3, 440, 493.88, 554.37, 622.25, 659.25, 740, 830.61],
@@ -340,6 +398,7 @@ const AudioKit = (() => {
       octaveChance: 0.3, octaveLen: 2.4, octaveVol: 0.025,
       tempoBusy: 340, tempoCalm: 640,
       musicVol: 0.7, // storm mood lowers master *music* volume slightly
+      chords: [0, 1], chordEvery: 14, restChance: 0.2,   // brooding: rock between two lows
     },
     party: { // warm waltz-ish
       scale: [293.66, 349.23, 392, 440, 493.88, 587.33, 659.25, 698.46, 783.99, 880],
@@ -350,6 +409,7 @@ const AudioKit = (() => {
       octaveChance: 0.3, octaveLen: 1.6, octaveVol: 0.03,
       tempoBusy: 210, tempoCalm: 380,
       musicVol: 1,
+      chords: [0, 3, 4, 1], chordEvery: 9, accent: 3,    // an actual waltz, warmly
     },
     night: { // very sparse + crickets
       scale: [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99],
@@ -361,11 +421,16 @@ const AudioKit = (() => {
       tempoBusy: 500, tempoCalm: 900,
       musicVol: 0.6,
       cricketChance: 0.06, // tiny high blip, occasional
+      chords: [0, 2], chordEvery: 8, restChance: 0.25,   // barely-there, lots of night air
     },
   };
 
   let currentMood = MOODS.garden;
   let step = 0;
+  // phrase state for the generative loop: a slow chord rotation + breathing room
+  let tickN = 0;      // ticks since the mood began
+  let chordI = 0;     // which chord of the mood's progression we're on
+  let restLeft = 0;   // ticks of deliberate silence (end-of-phrase breath)
 
   function poke(amount) {
     intensity = Math.min(1, intensity + amount);
@@ -376,6 +441,7 @@ const AudioKit = (() => {
     const m = MOODS[name] || MOODS.garden;
     currentMood = m;
     step = Math.max(0, Math.min(step, m.scale.length - 1));
+    tickN = 0; chordI = 0; restLeft = 0;
     if (musicGain && ctx) {
       const t = ctx.currentTime;
       const target = m.musicVol != null ? m.musicVol : 1;
@@ -393,17 +459,51 @@ const AudioKit = (() => {
         const t = ctx.currentTime;
         intensity = Math.max(0, intensity - 0.06);
         const busy = intensity > 0.25;
-        const chance = busy ? m.chanceBusy : m.chanceCalm;
-        if (Math.random() < chance) {
-          const jump = busy ? m.jumpBusy : m.jumpCalm;
-          const idx = Math.max(0, Math.min(m.scale.length - 1,
-            step + Math.floor((Math.random() - 0.5) * jump)));
-          step = idx;
-          const len = busy ? m.lenBusy : m.lenCalm;
-          const vol = busy ? m.volBusy : m.volCalm;
-          blip(m.scale[idx], t, len, "sine", vol, null, musicGain);
-          if (Math.random() < m.octaveChance) {
-            blip(m.scale[idx] / 2, t, m.octaveLen, "sine", m.octaveVol, null, musicGain);
+
+        // --- harmonic drift: rotate the chord every so many ticks ---
+        const chords = m.chords || [0, 3, 1, 4];       // root indices into the scale
+        const chordEvery = m.chordEvery || 12;
+        tickN++;
+        if (tickN % chordEvery === 0) {
+          chordI = (chordI + 1) % chords.length;
+          // announce the change with a soft, long bass root (purposeful, not random)
+          const root = m.scale[chords[chordI]] / 2;
+          blip(root, t, (m.octaveLen || 1.6) * 1.4, "triangle", (m.octaveVol || 0.025) * 1.1, null, musicGain);
+        }
+        const root = chords[chordI];
+        const chordTones = [root, root + 2, root + 4].map((i) => i % m.scale.length);
+
+        // --- phrase breathing: brief rests so it can't run on forever ---
+        if (restLeft > 0) {
+          restLeft--;
+        } else {
+          if (tickN % 8 === 0 && Math.random() < (m.restChance != null ? m.restChance : 0.14)) {
+            restLeft = 2 + Math.floor(Math.random() * 3);
+          }
+          const chance = busy ? m.chanceBusy : m.chanceCalm;
+          if (restLeft === 0 && Math.random() < chance) {
+            const jump = busy ? m.jumpBusy : m.jumpCalm;
+            let idx = Math.max(0, Math.min(m.scale.length - 1,
+              step + Math.floor((Math.random() - 0.5) * jump)));
+            // lean the walk toward the current chord (melody follows the harmony)
+            if (Math.random() < 0.6) {
+              let bestD = 99, best = idx;
+              for (const c of chordTones) if (Math.abs(c - idx) < bestD) { bestD = Math.abs(c - idx); best = c; }
+              idx = best;
+            }
+            step = idx;
+            const len = busy ? m.lenBusy : m.lenCalm;
+            // humanize: velocity varies note to note; waltz moods accent the "one"
+            let vol = (busy ? m.volBusy : m.volCalm) * (0.75 + Math.random() * 0.5);
+            if (m.accent && tickN % m.accent === 0) vol *= 1.3;
+            const timbre = chordTones.includes(idx) && Math.random() < 0.5 ? "triangle" : "sine";
+            blip(m.scale[idx], t, len, timbre, vol, null, musicGain);
+            // a quiet echo a beat later — cheap depth, very goose-game
+            if (Math.random() < 0.35)
+              blip(m.scale[idx], t + 0.22, len * 0.8, "sine", vol * 0.35, null, musicGain);
+            if (Math.random() < m.octaveChance) {
+              blip(m.scale[idx] / 2, t, m.octaveLen, "sine", m.octaveVol, null, musicGain);
+            }
           }
         }
         if (m.cricketChance && Math.random() < m.cricketChance) {
