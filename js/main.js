@@ -489,8 +489,9 @@
           });
           if (Math.random() < 0.15 && AudioKit.splash) AudioKit.splash();
         }
-      } else if (G.wasWading && C.wet > 0.5) {
-        // out of the pond, soaking — is anyone standing tragically close?
+      } else if (C.wet > 0.5) {
+        // out of the pond, soaking — the moment anyone is tragically close,
+        // the shake happens. it is involuntary. she is a dog.
         let victim = null;
         for (const key in NPCS) {
           const n = NPCS[key];
@@ -513,7 +514,6 @@
           if (ch && ch.onShake) ch.onShake(G, victim);
         }
       }
-      G.wasWading = G.wading;
       C.shakeT = Math.max(0, (C.shakeT || 0) - dt);
     }
 

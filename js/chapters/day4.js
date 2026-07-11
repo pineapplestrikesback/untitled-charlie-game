@@ -26,6 +26,8 @@ const D4 = {
   throwT: 1.2,        // countdown to the next lob
   throwTarget: null,  // [x,y] the ball is sailing toward
   wadeT: 0,           // seconds spent in the shallows (wade task)
+  warnT: 0,           // cooldown on the "wet dog incoming" panic line
+  zoomHintT: 0,       // counts down to the one-time zoomies nudge (0 = not owed)
 };
 
 // the four ducks are day-4 residents; their draw/update no-op every other day.
@@ -114,6 +116,8 @@ Chapters.register({
     D4.fetchCount = g.tasks.fetch.done ? 3 : 0;
     D4.throwState = "idle"; D4.throwT = 1.2; D4.throwTarget = null;
     D4.wadeT = g.tasks.wade.done ? 2 : 0;
+    D4.warnT = 0;
+    D4.zoomHintT = 0;
 
     // the old man, on his bench by the pond, squinting (his glasses are lost)
     const om = NPCS.oldMan;
@@ -152,6 +156,12 @@ Chapters.register({
     if (!g.tasks.gopark.done && World.parkGateOpen && C.y > 1430) {
       g.completeTask("gopark");
       g.banner("into the park. so much grass. so many smells. bliss.");
+      D4.zoomHintT = 3.8;   // the zoomies nudge, once the banner's had its moment
+    }
+    if (D4.zoomHintT > 0) {
+      D4.zoomHintT -= dt;
+      if (D4.zoomHintT <= 0)
+        g.banner("psst — all this meadow? hold <b>Shift</b> for zoomies.");
     }
 
     // ---- fetch: the kid lobs the ball into the meadow ×3; you bring it back ----
@@ -208,6 +218,25 @@ Chapters.register({
         }
       } else {
         D4.wadeT = Math.max(0, D4.wadeT - dt * 0.5);
+      }
+    }
+
+    // ---- shake: everyone can see the soaked dog coming. everyone objects. ----
+    // (the panic line fires outside the 130px splash radius, so the player
+    //  hears the warning, keeps walking, and learns exactly what happens next)
+    D4.warnT = Math.max(0, D4.warnT - dt);
+    if (!g.tasks.shake.done && C.wet > 0.5 && !g.wading && D4.warnT <= 0) {
+      for (const key of ["man", "lady", "kid", "oldMan", "picnicA"]) {
+        const n = NPCS[key];
+        if (!n || n.active === false) continue;
+        const d = Math.hypot(n.x - C.x, n.y - C.y);
+        if (d < 260 && d > 140) {
+          say(n, ["oh no. you stay RIGHT there, wet dog.",
+                  "don't you dare. don't you DARE—",
+                  "she's soaked. nobody move."][Math.floor(Math.random() * 3)], 2.2);
+          D4.warnT = 5;
+          break;
+        }
       }
     }
 

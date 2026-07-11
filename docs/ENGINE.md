@@ -125,8 +125,9 @@ via chapter onEnter/cutscene `do` steps.
 ## Charlie state additions (main.js)
 
 `charlie.wet` (0..1, dries 1/20s), `charlie.hat` ("party"|null, persisted),
-`charlie.lying`, auto-shake: on leaving water with wet>0.5, if a human within
-120px → shake anim 0.8s + shriek + `chapter.onShake?.(g, npc)`.
+`charlie.lying`, auto-shake: while soaked (wet>0.5) and out of the water, the
+moment any human is within 130px → shake anim 0.8s + shriek + wet drops to 0.15
++ `chapter.onShake?.(g, npc)`. (It is involuntary. She is a dog.)
 
 ## NPC extensions (npcs.js)
 
