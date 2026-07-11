@@ -14,7 +14,7 @@ const D4POS = {
   goose:     [620, 2450],   // THE GOOSE. south shore. it is horrible.
   ducks:     [1000, 2090],  // four ducks, drifting on the north water
   duckShore: [1000, 1985],  // the north bank — where you be brave about them
-  reeds:     [1050, 2400],  // the glasses, lost in the reeds
+  glasses:   [760, 1990],   // the glasses: in the WEST shallows, under squatting ducks
   kid:       [1250, 2230],  // the kid, with a ball and a plan
   squirrel:  [720, 1930],   // the squirrel starts here, then bolts for the oak
 };
@@ -28,6 +28,7 @@ const D4 = {
   wadeT: 0,           // seconds spent in the shallows (wade task)
   warnT: 0,           // cooldown on the "wet dog incoming" panic line
   zoomHintT: 0,       // counts down to the one-time zoomies nudge (0 = not owed)
+  omFretT: 2,         // the old man's can't-see-a-thing fretting cadence
 };
 
 // the four ducks are day-4 residents; their draw/update no-op every other day.
@@ -48,15 +49,16 @@ Chapters.register({
     ["goose2",   "pay your respects to the horrible goose"],
     ["sausage",  "acquire the picnic sausage"],
     ["wade",     "test the water (for safety reasons)"],
-    ["glasses",  "find the old man's glasses (he's squinting terribly)"],
+    ["glasses",  "find the old man's glasses (he came to watch the ducks)"],
     ["shake",    "shake dry next to someone (accidentally)"],
   ],
 
-  // the sausage waits on the blanket; the glasses in the reeds; a ball for the
-  // kid to throw. all skipped on restore if their task is already done.
+  // the sausage waits on the blanket; the glasses in the west shallows (the
+  // ducks are sitting on them); a ball for the kid to throw. all skipped on
+  // restore if their task is already done.
   items: [
     ["sausage",     D4POS.sausage[0], D4POS.sausage[1], "sausage"],
-    ["glassesItem", D4POS.reeds[0],   D4POS.reeds[1],   "glasses"],
+    ["glassesItem", D4POS.glasses[0], D4POS.glasses[1], "glasses"],
     ["ball",        D4POS.kid[0],     D4POS.kid[1] + 8, "fetch"],
   ],
 
@@ -118,6 +120,7 @@ Chapters.register({
     D4.wadeT = g.tasks.wade.done ? 2 : 0;
     D4.warnT = 0;
     D4.zoomHintT = 0;
+    D4.omFretT = 2;
 
     // the old man, on his bench by the pond, squinting (his glasses are lost)
     const om = NPCS.oldMan;
@@ -135,10 +138,16 @@ Chapters.register({
     if (g.tasks.squirrel.done) { sq.atOak = true; sq.x = D4POS.oak[0]; sq.y = D4POS.oak[1] + 20; sq.dir = 1; }
     else { sq.atOak = false; sq.x = D4POS.squirrel[0]; sq.y = D4POS.squirrel[1]; sq.dir = -1; }
 
-    // four ducks, drifting on the north water
-    const dspots = [[960, 2085], [1032, 2095], [1000, 2110], [1046, 2074]];
+    // four ducks: two drift the north raft; two SQUAT on the old man's glasses
+    // in the west shallows until the glasses are recovered (then they rejoin)
+    const westDone = g.tasks.glasses.done;
+    const dspots = westDone
+      ? [[960, 2085], [1032, 2095], [1000, 2110], [1046, 2074]]
+      : [[960, 2085], [1032, 2095], [742, 2002], [786, 1984]];
     d4Ducks().forEach((d, i) => {
       d.active = true; d.x = dspots[i][0]; d.y = dspots[i][1];
+      d.westSettler = !westDone && i >= 2;
+      d.scatterT = 0;
       d.dir = i % 2 ? 1 : -1; d.tx = d.x; d.ty = d.y; d.wanderT = 0; d.quackT = 1 + i;
     });
 
@@ -240,14 +249,26 @@ Chapters.register({
       }
     }
 
-    // ---- glasses: sniff them out of the reeds, carry them back to the old man ----
+    // ---- glasses: the old man frets; the trail leads into duck territory ----
+    if (!g.tasks.glasses.done && C.carrying !== "glassesItem") {
+      D4.omFretT -= dt;
+      if (D4.omFretT <= 0 && near(D4POS.oldMan[0], D4POS.oldMan[1], 280)) {
+        D4.omFretT = 8 + Math.random() * 4;
+        say(NPCS.oldMan, ["came to watch the ducks. can't see a blessed thing.",
+                          "dropped them by the water somewhere. hopeless.",
+                          "…is that a dog or a large brown duck? see, this is the problem."][Math.floor(Math.random() * 3)], 3);
+      }
+    }
+
+    // …carried back, dripping. he puts them on. first thing he sees: you.
     if (!g.tasks.glasses.done && C.carrying === "glassesItem" &&
         near(D4POS.oldMan[0], D4POS.oldMan[1], 110)) {
       g.takeCarried();
-      say(NPCS.oldMan, "my glasses! oh, well FOUND. good dog.", 3.2, true);
+      say(NPCS.oldMan, "my glasses! …oh. OH. well aren't YOU a handsome thing.", 3.4, true);
       if (AudioKit.hearts) AudioKit.hearts();
       g.spawnHearts(C.x, C.y - 60, 6);
       g.completeTask("glasses");
+      g.banner("glasses: recovered from duck territory. he can see the ducks now. and you.");
     }
   },
   onBark(g) {
@@ -334,11 +355,12 @@ Chapters.register({
   },
 
   scents: [
-    // the old man's glasses: a trail from his bench off into the reeds
+    // the old man's glasses: a trail from his bench along the bank to the
+    // west shallows, where the ducks have set up home on top of them
     {
       id: "glasses",
       activeWhen: (g) => !g.tasks.glasses.done && g.charlie.carrying !== "glassesItem",
-      points: [[520, 2110], [640, 2190], [780, 2270], [910, 2340], [1010, 2388]],
+      points: [[520, 2085], [585, 2060], [650, 2032], [712, 2008], [748, 1994]],
     },
   ],
 });
@@ -398,13 +420,27 @@ addNPC("squirrel", { chapter: 4,
   },
 });
 
-// the four ducks — drift on the north water, quack when Charlie's about
+// the four ducks — drift on the water, quack when Charlie's about. two of them
+// squat the west shallows (on the glasses) until a wading dog says otherwise.
 function d4DuckUpdate(n, dt, g) {
   if (G.chapter !== 4) return;
   n.swimming = true;
+  const squatting = n.westSettler && !g.tasks.glasses.done;
+  // a soggy inspector closing in: paddle off east, with feeling
+  if (squatting && (n.scatterT || 0) <= 0 && g.wading &&
+      Math.hypot(g.charlie.x - n.x, g.charlie.y - n.y) < 130) {
+    n.scatterT = 3;
+    n.tx = 980 + Math.random() * 70; n.ty = 2080 + Math.random() * 40;
+    if (AudioKit.quack) AudioKit.quack();
+  }
+  n.scatterT = Math.max(0, (n.scatterT || 0) - dt);
   n.wanderT = (n.wanderT || 0) - dt;
-  if (n.wanderT <= 0) { n.wanderT = 2 + Math.random() * 3; n.tx = 960 + Math.random() * 90; n.ty = 2070 + Math.random() * 60; }
-  stepToward(n, n.tx != null ? n.tx : n.x, n.ty != null ? n.ty : n.y, 14, dt);
+  if (n.wanderT <= 0 && n.scatterT <= 0) {
+    n.wanderT = 2 + Math.random() * 3;
+    if (squatting) { n.tx = 738 + Math.random() * 55; n.ty = 1988 + Math.random() * 24; }
+    else { n.tx = 960 + Math.random() * 90; n.ty = 2070 + Math.random() * 60; }
+  }
+  stepToward(n, n.tx != null ? n.tx : n.x, n.ty != null ? n.ty : n.y, n.scatterT > 0 ? 90 : 14, dt);
   n.quackT = (n.quackT || 0) - dt;
   if (n.quackT <= 0) {
     n.quackT = 3 + Math.random() * 4;

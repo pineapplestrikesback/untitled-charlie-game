@@ -8,9 +8,17 @@ const D5POS = {
   bakery:    [2350, 2030],   charmSpot:[2350, 2100],
   tourist:   [2820, 2330],
   photoSpot: [2882, 2600],
-  kid:       [2720, 2432],   coin:     [2900, 2502],   // coin in the fountain rim pool
+  kid:       [2720, 2432],   coin:     [2900, 2502],   // the kid's coin, rim pool
+  decoyA:    [2856, 2470],   decoyB:   [2938, 2432],   // other people's wishes
+  counter:   [1932, 2004],                             // the butcher's sausage display
   stall1:    [2000, 2400],   baguette: [2000, 2470],
   stall2:    [2450, 2400],   wallet:   [2540, 2472],
+};
+
+// day-5 transient state (reset in onEnter, rebuilt from what's done)
+const D5 = {
+  chaseT: 0,     // seconds left on the butcher's pursuit
+  kidFretT: 2,   // the kid's lost-wish moping cadence
 };
 
 // pigeons + the two market tiny dogs are day-5 residents; their draw/update
@@ -46,16 +54,21 @@ Chapters.register({
     ["wallet",     "return the dropped wallet (hero behaviour)"],
     ["pigeons2",   "clear the bakery of pigeons. again."],
     ["pastry",     "acquire a pastry via charm"],
-    ["tinydogs",   "see off the tiny dog AND its associate"],
-    ["fountain",   "retrieve the kid's coin from the fountain"],
+    ["tinydogs",   "see off the tiny dog AND its associate (they're feeling brave)"],
+    ["fountain",   "fish the kid's wish out of the fountain"],
     ["photo",      "pose for the tourist's photo (majestically)"],
     ["basket",     "carry the baguette home with honour"],
   ],
 
-  // wallet, coin and baguette wait in the world (skipped on restore if done)
+  // wallet, coins and baguette wait in the world (skipped on restore if done).
+  // two of the fountain coins are strangers' wishes — sniff for the right one.
+  // the counter sausage is stampede bait (the tiny dogs fear no mere woof today).
   items: [
     ["wallet",   D5POS.wallet[0],   D5POS.wallet[1],   "wallet"],
     ["coin",     D5POS.coin[0],     D5POS.coin[1],     "fountain"],
+    ["coin",     D5POS.decoyA[0],   D5POS.decoyA[1],   "fountain"],
+    ["coin",     D5POS.decoyB[0],   D5POS.decoyB[1],   "fountain"],
+    ["sausage",  D5POS.counter[0],  D5POS.counter[1],  "tinydogs"],
     ["baguette", D5POS.baguette[0], D5POS.baguette[1], "basket"],
   ],
 
@@ -114,13 +127,19 @@ Chapters.register({
     });
 
     // --- the tiny dog AND its associate, loitering by the stalls ---
+    // emboldened by the crowd: the first woof each just gets yapped back at
     const dspots = [[2060, 2500], [2500, 2500]];
     d5Dogs().forEach((d, i) => {
       const seenOff = g.tasks.tinydogs.done;
       d.active = !seenOff;
-      d.fleeing = false; d.fled = seenOff; d.walk = 0;
+      d.fleeing = false; d.fled = seenOff; d.walk = 0; d.bravado = 1;
       d.x = dspots[i][0]; d.y = dspots[i][1]; d.dir = i ? -1 : 1; d.wanderT = 0;
     });
+
+    // the butcher stands down from any half-finished pursuit
+    D5.chaseT = 0;
+    D5.kidFretT = 2;
+    butcher.state = "idle"; butcher.walk = 0;
   },
 
   onUpdate(g, dt, t) {
@@ -174,24 +193,70 @@ Chapters.register({
       g.banner("scrap acquired. wife: not told. (heroic discretion.)");
     }
 
+    // ---- the butcher's pursuit: a large cross man is a tiny dog's nightmare ----
+    const butcher = NPCS.butcher;
+    if (butcher.state === "d5chase") {
+      stepToward(butcher, C.x, C.y, 165, dt);
+      butcher.moving = true; butcher.walk += dt * 8;
+      // the stampede: any loitering tiny dog in his path bolts for the gap
+      for (const d of d5Dogs())
+        if (!d.fled && !d.fleeing && d.active &&
+            Math.hypot(butcher.x - d.x, butcher.y - d.y) < 180) d5FleeDog(g, d);
+      D5.chaseT -= dt;
+      const caught = Math.hypot(butcher.x - C.x, butcher.y - C.y) < 55;
+      if (caught || D5.chaseT <= 0) {
+        if (caught && C.carrying === "sausage") {
+          g.takeCarried();
+          if (!g.tasks.tinydogs.done) g.dropItem("sausage", D5POS.counter[0], D5POS.counter[1]);
+          say(butcher, "…mine, I believe. the NERVE.", 2.6, true);
+        } else {
+          say(butcher, "…the DIGNITY of the thing.", 2.4);
+        }
+        // any sausage dropped mid-chase goes back on the counter with him
+        const loose = g.items.find((i) => i.kind === "sausage" && !i.held);
+        if (loose && !g.tasks.tinydogs.done) {
+          g.removeItem(loose);
+          if (!g.itemAt("sausage", D5POS.counter[0], D5POS.counter[1], 8))
+            g.dropItem("sausage", D5POS.counter[0], D5POS.counter[1]);
+        }
+        butcher.state = "d5return";
+      }
+    } else if (butcher.state === "d5return") {
+      butcher.moving = true; butcher.walk += dt * 6;
+      if (stepToward(butcher, D5POS.butcher[0], D5POS.butcher[1], 110, dt) < 8) {
+        butcher.state = "idle"; butcher.dir = 1;
+      }
+    }
+
     // ---- tinydogs: both must scurry north past the gap (y<1560) ----
     if (!g.tasks.tinydogs.done) {
       let goneN = 0;
       for (const d of d5Dogs()) if (d.fled) goneN++;
       if (goneN >= 2) {
         g.completeTask("tinydogs");
-        g.banner("the tiny dog AND its associate: seen off. impeccable.");
+        g.banner("both seen off at once. the butcher helped. he doesn't know that.");
       }
     }
 
-    // ---- fountain: wade the rim, fetch the coin, take it to the kid ----
+    // ---- the kid mopes over the lost wish until it's fished out ----
+    if (!g.tasks.fountain.done && C.carrying !== "coin") {
+      D5.kidFretT -= dt;
+      if (D5.kidFretT <= 0 && near(D5POS.kid[0], D5POS.kid[1], 260)) {
+        D5.kidFretT = 9 + Math.random() * 3;
+        say(NPCS.kid, ["dropped my wish in there. it was a GOOD one, too.",
+                       "it's the one with the scratch. they all look the same…"][Math.floor(Math.random() * 2)], 2.8);
+      }
+    }
+
+    // ---- fountain: wade the rim, sniff out the RIGHT coin, bring the wish home ----
     if (!g.tasks.fountain.done && C.carrying === "coin" && near(D5POS.kid[0], D5POS.kid[1], 120)) {
       g.takeCarried();
       NPCS.kid.happy = true;
-      say(NPCS.kid, "my coin!! it DID come true!!", 2.6, true);
+      say(NPCS.kid, "…the wish was for a puppy, you know. you'll do.", 3.4, true);
       AudioKit.hearts && AudioKit.hearts();
       g.spawnHearts(NPCS.kid.x, NPCS.kid.y - 80, 7);
       g.completeTask("fountain");
+      g.banner("wish retrieved. wish, arguably, already granted.");
     }
 
     // ---- photo: the tourist raises the camera whenever you hit your mark ----
@@ -220,16 +285,49 @@ Chapters.register({
       for (const p of d5Pigeons())
         if (!p.fleeing && !p.fled && near(p.x, p.y, 260)) d5ScatterPigeon(p);
 
-    // …and sees off each tiny dog that's within earshot
+    // …and the tiny dogs? feeling brave today. the first woof gets sass back;
+    // it takes a second to actually move each one. (a stampeding butcher is faster.)
     if (!g.tasks.tinydogs.done)
       for (const d of d5Dogs())
-        if (!d.fleeing && !d.fled && near(d.x, d.y, 220)) d5FleeDog(g, d);
+        if (!d.fleeing && !d.fled && d.active && near(d.x, d.y, 220)) {
+          if (d.bravado > 0) {
+            d.bravado--;
+            say(d, "yip! yip! (not scared.)", 1.6);
+            if (AudioKit.yip) AudioKit.yip();
+          } else d5FleeDog(g, d);
+        }
   },
 
   onGrab(g, kind) {
     if (kind === "wallet") say(NPCS.tourist, "is that— my WALLET?!", 2.2, true);
     if (kind === "baguette") say(NPCS.lady, "carry it NICELY, please.", 2.0);
-    if (kind === "coin") say(NPCS.kid, "you got it?! you GENIUS", 2.2, true);
+
+    // the sausage: bait, and the butcher knows EXACTLY who took it
+    if (kind === "sausage" && !g.tasks.tinydogs.done && NPCS.butcher.state !== "d5chase") {
+      NPCS.butcher.state = "d5chase";
+      D5.chaseT = 9;
+      say(NPCS.butcher, "OI!! COME BACK WITH THAT—", 2.4, true);
+      if (AudioKit.startle) AudioKit.startle();
+      if (AudioKit.poke) AudioKit.poke(1);
+    }
+
+    // fountain coins: strangers' wishes go straight back where they were.
+    // (decoys always sit at their spots — they bounce back on every grab — so
+    //  "was picked up from a decoy spot" is the reliable test, and the kid's
+    //  coin stays acceptable even after being dropped and re-grabbed.)
+    if (kind === "coin" && !g.tasks.fountain.done) {
+      const held = g.items.find((i) => i.held);
+      const isDecoy = held &&
+        [D5POS.decoyA, D5POS.decoyB].some(([dx, dy]) => Math.hypot(held.x - dx, held.y - dy) < 30);
+      if (isDecoy) {
+        const [hx, hy] = [held.x, held.y];
+        g.takeCarried();
+        g.dropItem("coin", hx, hy);
+        say(NPCS.kid, "…that's not mine. mine's got the scratch on it.", 2.6);
+      } else {
+        say(NPCS.kid, "that's IT! that's the one!!", 2.2, true);
+      }
+    }
   },
 
   // wet from the fountain, then shaking off next to someone: pure bonus hearts
@@ -243,6 +341,12 @@ Chapters.register({
       points: [[2712, 2244], [2660, 2308], [2612, 2366], [2572, 2418], [2548, 2458]],
       activeWhen: (g) => !g.tasks.wallet.done && g.charlie.carrying !== "wallet",
     },
+    // the kid's coin among the strangers' coins — the nose knows which
+    {
+      id: "kidcoin",
+      points: [[2758, 2446], [2804, 2464], [2848, 2482], [2878, 2494], [2896, 2500]],
+      activeWhen: (g) => !g.tasks.fountain.done && g.charlie.carrying !== "coin",
+    },
   ],
 
   courage: {
@@ -251,7 +355,8 @@ Chapters.register({
     // is actually standing at. (Centres are 300px+ apart: mutually exclusive.)
     sitbutcher: {
       label: "sit nicely… hold the pose… you magnificent creature…",
-      active: (g) => !g.tasks.sitbutcher.done &&
+      // no performance for a butcher who's mid-pursuit (or stomping back)
+      active: (g) => !g.tasks.sitbutcher.done && NPCS.butcher.state === "idle" &&
         Math.hypot(g.charlie.x - D5POS.sitSpot[0], g.charlie.y - D5POS.sitSpot[1]) < 112,
       inside: (g) => Math.hypot(g.charlie.x - D5POS.sitSpot[0], g.charlie.y - D5POS.sitSpot[1]) < 92,
       rate: 1 / 3,

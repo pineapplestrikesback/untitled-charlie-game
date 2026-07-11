@@ -10,7 +10,14 @@ const D7 = {
   gooseArrived: false,
   hbdStarted: false,
   shooT: 0,
+  huddling: false,   // the conspirators are mid-whisper by the table (pile unwatched)
+  huddleT: 3,        // countdown to the next huddle (or its end, while huddling)
+  flinched: false,   // the tiny dogs' it's-a-WELCOME-woof lesson has landed
 };
+
+// the invitation pile and where the conspirators drift to whisper about cake
+const D7_PILE   = { x: 700, y: 608 };
+const D7_HUDDLE = { man: [862, 508], lady: [882, 538] };
 
 // the three suspicious, drifting balloons (custom-drawn party guests)
 function d7balloons() { return [NPCS.balloon1, NPCS.balloon2, NPCS.balloon3]; }
@@ -124,11 +131,11 @@ Chapters.register({
   ambience: { light: "golden", weather: "sun", mood: "garden" },
 
   tasks: [
-    ["invites",    "deliver three invitations (do NOT read them)"],
+    ["invites",    "sneak the invitations out (do NOT read them)"],
     ["supplies",   "help carry the important supplies"],
     ["balloons",   "escort the balloons (they are suspicious)"],
     ["nocake",     "do NOT investigate the cake"],
-    ["entertain",  "keep the tiny dogs entertained"],
+    ["entertain",  "make the tiny dogs feel welcome"],
     ["goosecrash", "the goose crashed the party. handle it professionally"],
     ["hbd",        "it's your birthday. it was always your birthday"],
     ["feast",      "eat your birthday chicken"],
@@ -147,7 +154,7 @@ Chapters.register({
   // Charlie stirs; the humans scramble to look innocent
   intro: [
     { say: ["man",  "psst — she's up! everyone act natural", 2.6] },
-    { say: ["lady", "the invitations — quick, have her take the invitations", 2.8] },
+    { say: ["lady", "the invitations! guard the invitations—", 2.8] },
     { wait: 0.7 },
   ],
   outro: [],
@@ -165,6 +172,8 @@ Chapters.register({
     D7.cakeClose = false;
     D7.shooT = 0;
     D7.hbdStarted = g.tasks.hbd.done;
+    D7.huddling = false; D7.huddleT = 3;
+    D7.flinched = g.tasks.entertain.done;
 
     // shared cast that goDay(7) leaves at their constructor defaults — pin them.
     const v = NPCS.vacuum;                       // the robot vacuum: fast asleep
@@ -244,6 +253,27 @@ Chapters.register({
     const C = g.charlie;
     const near = (x, y, r) => Math.hypot(C.x - x, C.y - y) < r;
     const nnear = (n, r) => n && Math.hypot(C.x - n.x, C.y - n.y) < r;
+
+    // ---- the conspirators: flank the pile, drift off to whisper, drift back.
+    //      the whisper is the window — nobody's watching the invitations. ----
+    if (!g.tasks.invites.done && !g.cutscene.active) {
+      const man = NPCS.man, lady = NPCS.lady;
+      D7.huddleT -= dt;
+      if (!D7.huddling && D7.huddleT <= 0) {
+        D7.huddling = true;
+        D7.huddleT = 2.8 + Math.random() * 1.4;
+        say(Math.random() < 0.5 ? man : lady,
+          ["psst— about the cake—", "(whisper whisper)", "shh. details. DETAILS."][Math.floor(Math.random() * 3)], 2);
+      } else if (D7.huddling) {
+        stepToward(man, D7_HUDDLE.man[0], D7_HUDDLE.man[1], 62, dt);
+        stepToward(lady, D7_HUDDLE.lady[0], D7_HUDDLE.lady[1], 62, dt);
+        man.dir = 1; lady.dir = -1;   // heads together, backs to the pile
+        if (D7.huddleT <= 0) { D7.huddling = false; D7.huddleT = 5 + Math.random() * 4; }
+      } else {
+        stepToward(man, 700, 560, 62, dt);
+        stepToward(lady, 604, 632, 62, dt);
+      }
+    }
 
     // ---- invites: one letter each to the kid, the granny, the vet ladies ----
     if (!g.tasks.invites.done && C.carrying === "invitation") {
@@ -333,6 +363,7 @@ Chapters.register({
     if (!g.tasks.feast.done) {
       for (const d of [NPCS.tinydog, NPCS.partyDog2]) {
         if (!d || d.active === false) continue;
+        if (d.cowerT > 0) { d.cowerT -= dt; continue; }   // frozen mid-flinch, briefly
         d.wanderT = (d.wanderT || 0) - dt;
         const sp = d.zoom ? 130 : 42;
         if (d.wanderT <= 0) {
@@ -401,9 +432,17 @@ Chapters.register({
       if (best) { best.summoned = true; g.spawnHearts(best.x, best.y - 8, 2, "✦"); }
     }
 
-    // delight the tiny-dog guests (a gentle woof; three lands the zoomies)
+    // delight the tiny-dog guests — but the FIRST woof lands wrong: they
+    // flinch, remembering every seeing-off. the lesson: this one's a welcome.
     if (!g.tasks.entertain.done) {
       const d1 = NPCS.tinydog, d2 = NPCS.partyDog2;
+      if (!D7.flinched && (nnear(d1, 200) || nnear(d2, 200))) {
+        D7.flinched = true;
+        for (const d of [d1, d2]) { if (d) { say(d, "!!", 1.4, true); d.cowerT = 2; } }
+        if (AudioKit.yip) AudioKit.yip();
+        g.banner("…they flinched. not a seeing-off woof, then. a GENTLE one. an invitation.");
+        return;
+      }
       if (nnear(d1, 200) || nnear(d2, 200)) {
         D7.entertainCount++;
         const who = Math.random() < 0.5 ? d1 : d2;
@@ -421,8 +460,22 @@ Chapters.register({
   },
 
   onGrab(g, kind) {
-    if (kind === "invitation" && !g.tasks.invites.done)
-      say(NPCS.man, "don't READ it — just deliver it", 2.2);
+    // an invitation, lifted from under the conspiracy's nose — or not
+    if (kind === "invitation" && !g.tasks.invites.done) {
+      const held = g.items.find((i) => i.held);
+      const watched = !D7.huddling && held &&
+        [NPCS.man, NPCS.lady].some((h) => Math.hypot(h.x - held.x, h.y - held.y) < 170);
+      if (watched) {
+        const [hx, hy] = [held.x, held.y];
+        g.takeCarried();
+        g.dropItem("invitation", hx, hy);
+        say(Math.random() < 0.5 ? NPCS.man : NPCS.lady,
+          ["ah— not THAT one—", "nothing! that's nothing! drop it!"][Math.floor(Math.random() * 2)], 2.2, true);
+        if (AudioKit.poke) AudioKit.poke(0.6);
+      } else {
+        say(NPCS.man, "…don't READ it. just deliver it. quickly.", 2.2);
+      }
+    }
     if (kind === "sausage" || kind === "breadstick")
       if (Math.random() < 0.5) say(NPCS.lady, "careful with those!", 1.8);
   },

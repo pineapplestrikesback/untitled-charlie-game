@@ -1,6 +1,19 @@
 // DAY THREE — the v-e-t. Deep breath. You are a brave doggy.
 // (Ported from the old Act III, enriched: a reluctant departure, a dignified
 //  weigh-in, and a sandwich that must — MUST — go uneaten.)
+
+// ---- day-3 transient state (reset in onEnter, rebuilt from what's done) ----
+const D3 = {
+  manCome: false,   // dad's been summoned to the exam table
+  lonelyT: 0,       // seconds Charlie's sat on the spot without him
+  hint1: false, hint2: false, autoCalled: false,
+};
+
+// dad's spot beside the exam table — close enough for a hand on her shoulder
+const D3_DADSPOT = { x: 2760, y: 540 };
+const d3ManNear = () =>
+  Math.hypot(NPCS.man.x - 2870, NPCS.man.y - 535) < 150;
+
 Chapters.register({
   id: 3,
   title: "DAY THREE",
@@ -14,7 +27,7 @@ Chapters.register({
     ["vetdoor",  "be brave about the door"],
     ["ladies",   "say hi to the nice ladies"],
     ["scale",    "sit on the scale with dignity"],
-    ["checkup",  "sit still for the checkup"],
+    ["checkup",  "sit still for the checkup (fetch your person first)"],
     ["sandwich", "do NOT eat the receptionist's sandwich"],
     ["biscuit",  "collect your well-earned biscuit"],
     ["home",     "trot home, proud of yourself"],
@@ -48,6 +61,10 @@ Chapters.register({
     // the ladies remember you if you've already said hello
     NPCS.vetA.greeted = g.tasks.ladies.done;
     NPCS.vetB.greeted = g.tasks.ladies.done;
+
+    // the exam-table summons, rebuilt from the task
+    D3.manCome = false; D3.lonelyT = 0;
+    D3.hint1 = false; D3.hint2 = false; D3.autoCalled = false;
 
     if (restored) {
       // no intro on restore, so put the humans where the convoy would leave them
@@ -84,6 +101,34 @@ Chapters.register({
     }
     if (g.checkup.running) g.addFear(0.45);
 
+    // ---- the checkup wants her person beside her. he can be fetched. ----
+    if (g.tasks.vetdoor.done && !g.tasks.checkup.done) {
+      const man = NPCS.man;
+      // summoned: he comes — through the door, not the wall — all the way
+      // to his spot at the table (d3come walking → d3hold planted)
+      if (man.state === "d3come") {
+        const target = man.x < 2640 ? [2650, 690] : [D3_DADSPOT.x, D3_DADSPOT.y];
+        if (stepToward(man, target[0], target[1], 120, dt) < 8 && target[0] === D3_DADSPOT.x) {
+          man.x = D3_DADSPOT.x; man.y = D3_DADSPOT.y; man.dir = 1;
+          man.state = "d3hold";   // inert to the npcs.js idle machine — he stays put, facing her
+          say(man, "I've got you. go on.", 2.6);
+        }
+        man.moving = true;
+      }
+      // sitting on the spot alone: she won't settle, and the ladies notice
+      const onSpot = C.x > 2780 && C.x < 2960 && C.y > 470 && C.y < 600;
+      if (onSpot && !d3ManNear()) {
+        D3.lonelyT += dt;
+        if (!D3.hint1 && D3.lonelyT > 2.5) { D3.hint1 = true; say(NPCS.vetA, "she keeps looking for her dad…", 2.8); }
+        if (!D3.hint2 && D3.lonelyT > 12)  { D3.hint2 = true; say(NPCS.vetB, "go fetch him, pet — woof him over.", 3); }
+        if (!D3.autoCalled && D3.lonelyT > 22) {
+          D3.autoCalled = true; D3.manCome = true;
+          NPCS.man.state = "d3come";   // release him from the convoy's parking spot
+          say(NPCS.vetA, "dad? come hold her, would you?", 2.8);
+        }
+      }
+    }
+
     // the well-earned biscuit
     if (!g.tasks.biscuit.done && C.carrying === "biscuit") {
       g.completeTask("biscuit");
@@ -108,6 +153,17 @@ Chapters.register({
     if (kind === "biscuit") g.charlie.proud = 999; // proud the whole way home
     if (kind === "sandwich" && !g.tasks.sandwich.done) {
       say(NPCS.vetB, "not the PASTRY—!", 1.8, true);
+    }
+  },
+
+  onBark(g) {
+    // a woof at your person, post-door: he understands immediately
+    const man = NPCS.man;
+    if (g.tasks.vetdoor.done && !g.tasks.checkup.done && !D3.manCome &&
+        Math.hypot(g.charlie.x - man.x, g.charlie.y - man.y) < 220) {
+      D3.manCome = true;
+      man.state = "d3come";   // inert to npcs.js — the walkConvoy stops fighting the summons
+      say(man, "alright, alright — I'm coming.", 2.4);
     }
   },
 
@@ -150,16 +206,23 @@ Chapters.register({
       },
     },
     checkup: {
-      label: "sit still… you are doing amazing…",
+      // she can be brave about the checkup — but only with a hand on her shoulder.
+      // label and rate are LIVE getters (chapters.js keeps zone objects by
+      // reference), so the meter itself explains what's missing.
+      get label() {
+        return d3ManNear() ? "sit still… you are doing amazing…"
+                           : "she can't settle — she needs her person…";
+      },
       active: (g) => g.tasks.vetdoor.done && !g.tasks.checkup.done,
       inside: (g) =>
         g.charlie.x > 2780 && g.charlie.x < 2960 &&
         g.charlie.y > 470 && g.charlie.y < 600,
-      rate: 1 / 4,
+      get rate() { return d3ManNear() ? 1 / 4 : 0; },
       still: true,
       onDone: (g) => {
         g.completeTask("checkup");
         g.checkup.running = false;
+        NPCS.man.state = "idle";   // released from hand-holding duty
         say(NPCS.vetB, "all done! SUCH a good girl!", 2.8, true);
         AudioKit.hearts();
         g.spawnHearts(g.charlie.x, g.charlie.y - 70, 8);

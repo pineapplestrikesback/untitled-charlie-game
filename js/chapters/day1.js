@@ -7,7 +7,11 @@ const D1 = {
   pigeonsFled: 0,     // pigeons shooed off the lawn (0..3)
   hintPending: false, // the one-time "hold Q to sniff" nudge is still owed
   peckChatT: 3,       // idle "coo" cadence for the flock
+  grillBarks: 0,      // barks landed in the cook's face (3 = he snaps and chases)
 };
+
+// the cook's post: planted right by the chicken platter until it's been stolen
+const D1_GRILL = { x: 1010, y: 490 };
 
 // the three lawn pigeons' pecking spots, just off the patio
 const D1_PIGEON_HOME = [[600, 606], [676, 596], [644, 660]];
@@ -58,7 +62,7 @@ Chapters.register({
   ambience: { light: "morning", weather: null, mood: "garden" },
 
   tasks: [
-    ["chicken",  "steal a chicken leg, hide it in your doghouse"],
+    ["chicken",  "steal a chicken leg (the cook won't just hand it over)"],
     ["digintro", "dig up your old bone (you know where you left it)"],
     ["pigeons",  "chase the pigeons off the lawn"],
     ["postman",  "defend the house from the postman"],
@@ -143,6 +147,14 @@ Chapters.register({
     // the one-time sniff nudge — only on a fresh morning, never mid-restore
     D1.hintPending = !restored;
     D1.peckChatT = 3;
+
+    // the cook takes his post by the platter until the chicken's been had
+    D1.grillBarks = 0;
+    if (!g.tasks.chicken.done) {
+      const man = NPCS.man;
+      man.state = "idle";
+      man.x = D1_GRILL.x; man.y = D1_GRILL.y; man.dir = -1;
+    }
   },
 
   onUpdate(g, dt, t) {
@@ -153,6 +165,17 @@ Chapters.register({
     if (!g.tasks.chicken.done && !C.carrying && g.itemAt("chicken", 380, 810, 100)) {
       g.completeTask("chicken");
       say(NPCS.man, "…where did the chicken go?", 2.6);
+      g.banner("the chicken has been liberated. the cook suspects nothing. (he suspects everything.)");
+    }
+
+    // the cook drifts back to his post whenever the chase-machinery lets him go
+    // (npcs.js returns him to the lawn; the platter is what he's meant to guard)
+    if (!g.tasks.chicken.done) {
+      const man = NPCS.man;
+      if (man.state === "idle" && Math.hypot(man.x - D1_GRILL.x, man.y - D1_GRILL.y) > 12) {
+        stepToward(man, D1_GRILL.x, D1_GRILL.y, 70, dt);
+        man.moving = true;
+      }
     }
 
     // the old bone, remembered and unearthed (the dig itself is the whole task).
@@ -238,15 +261,44 @@ Chapters.register({
         if (p.active && !p.fleeing && Math.hypot(C.x - p.x, C.y - p.y) < 210) d1pigeonFlee(p, g);
       }
     }
+
+    // barking in the cook's face: his patience visibly frays, then snaps.
+    // the snap is the whole trick — a chasing cook is a cook who left his post.
+    if (!g.tasks.chicken.done) {
+      const man = NPCS.man;
+      const dMan = Math.hypot(C.x - man.x, C.y - man.y);
+      if (man.state === "idle" && dMan < 150) {
+        D1.grillBarks++;
+        if (D1.grillBarks === 1) say(man, "indoor voice, Charlie.", 2);
+        else if (D1.grillBarks === 2) say(man, "Charlie— I mean it.", 2);
+        else {
+          say(man, "RIGHT. that's IT—", 1.8, true);
+          man.state = "chase";
+          man.chaseT = 4.5;
+          AudioKit.startle();
+          D1.grillBarks = 0;
+        }
+      } else if (man.state === "chase" && dMan < 260) {
+        man.chaseT = Math.max(man.chaseT, 2.2);   // keep him committed while you lead him
+      }
+    }
   },
 
   onGrab(g, kind) {
-    if (kind === "chicken" && !g.tasks.chicken.done && NPCS.man.state === "idle") {
-      say(NPCS.man, "HEY!! the chicken!!", 1.8, true);
-      NPCS.man.state = "chase";
-      NPCS.man.chaseT = 2.4;
-      AudioKit.startle();
-      AudioKit.poke(1);
+    if (kind === "chicken" && !g.tasks.chicken.done) {
+      const man = NPCS.man;
+      // grabbed in his eyeline: straight back on the platter, no harm done
+      if (man.state !== "chase" && Math.hypot(man.x - 946, man.y - 446) < 240) {
+        say(man, "HEY!! the chicken!!", 2, true);
+        AudioKit.startle();
+        AudioKit.poke(0.8);
+        g.takeCarried();
+        g.dropItem("chicken", 946, 446);
+        g.banner("caught red-pawed. the chicken remains under guard.");
+      } else {
+        say(NPCS.lady, "…Charlie has the chicken. Charlie has the CHICKEN.", 2.4);
+        AudioKit.poke(1);
+      }
     }
     if (kind === "sock" && Math.random() < 0.5) say(NPCS.lady, "Charlie — not the washing—", 1.8);
   },

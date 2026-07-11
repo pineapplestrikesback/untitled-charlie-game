@@ -151,6 +151,32 @@ Chapters.register({
     const C = g.charlie;
     const near = (x, y, r) => Math.hypot(C.x - x, C.y - y) < r;
 
+    // ---- the wind HAS the washing: it tumbles until caught, one piece making
+    //      a break for the gate (where it snags and waits — never truly lost) ----
+    if (!g.tasks.laundry.done) {
+      for (const it of g.items) {
+        if (it.held || (it.kind !== "sock" && it.kind !== "laundryShirt") || it.snagged) continue;
+        if (it.windT == null) {   // first gust: give it a plan of its own
+          it.windT = Math.random() * 0.8; it.wx = 0; it.wy = 0;
+          it.gateRunner = !g.items.some((o) => o.gateRunner);   // exactly one bolts east
+        }
+        it.windT -= dt;
+        if (it.windT <= 0) {
+          it.windT = 1.2 + Math.random() * 1.6;
+          const ang = Math.random() * Math.PI * 2;
+          it.wx = Math.cos(ang) * 72; it.wy = Math.sin(ang) * 55;
+          if (it.gateRunner) { it.wx = it.wx * 0.3 + 62; it.wy = it.wy * 0.3 + (685 - it.y) * 0.06; }
+        }
+        it.x += it.wx * dt; it.y += it.wy * dt;
+        if (it.gateRunner && Math.hypot(it.x - 1235, it.y - 690) < 36) {
+          it.snagged = true;
+          g.banner("one's snagged on the gate. how convenient. grab it.");
+        }
+        it.x = Math.max(170, Math.min(1250, it.x));
+        it.y = Math.max(380, Math.min(1120, it.y));
+      }
+    }
+
     // ---- laundry: sock + two shirts, back to the basket by the porch ----
     if (!g.tasks.laundry.done && (C.carrying === "sock" || C.carrying === "laundryShirt") &&
         near(D6_BASKET.x, D6_BASKET.y, 95)) {
@@ -159,8 +185,8 @@ Chapters.register({
       g.spawnHearts(C.x, C.y - 60, 3);
       if (D6.laundry >= 3) {
         g.completeTask("laundry");
-        say(NPCS.lady, "all of it! good girl.", 2.4);
-        g.banner("laundry rescued. the wind lost this round.");
+        say(NPCS.lady, "…you chased it all down. in THIS. come in, hero.", 3);
+        g.banner("laundry caught mid-air, mid-gale. the wind never stood a chance.");
       } else {
         say(NPCS.lady, ["that's one.", "the wind's winning…", "nearly there!"][Math.min(2, D6.laundry - 1)], 1.8);
       }
