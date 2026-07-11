@@ -57,7 +57,7 @@ Chapters.register({
     ["tinydogs",   "see off the tiny dog AND its associate (they're feeling brave)"],
     ["fountain",   "fish the kid's wish out of the fountain"],
     ["photo",      "pose for the tourist's photo (majestically)"],
-    ["basket",     "carry the baguette home with honour"],
+    ["basket",     "deliver the baguette to the lady with honour"],
   ],
 
   // wallet, coins and baguette wait in the world (skipped on restore if done).
@@ -267,7 +267,10 @@ Chapters.register({
     }
 
     // ---- basket: carry the baguette ALL the way back to the lady at the gap ----
-    if (!g.tasks.basket.done && C.carrying === "baguette" && near(D5POS.ladyGap[0], D5POS.ladyGap[1], 120)) {
+    // (radius 150: the gap spans x 2180-2340 and the old 120 could miss a
+    //  Charlie hugging its east edge; the park gap also lets her route around
+    //  the lady entirely, which is why the grab banner + scent name the target)
+    if (!g.tasks.basket.done && C.carrying === "baguette" && near(D5POS.ladyGap[0], D5POS.ladyGap[1], 150)) {
       g.takeCarried();
       say(NPCS.lady, "…not a single tooth mark. Charlie, I'm astonished.", 3.2, true);
       AudioKit.hearts && AudioKit.hearts();
@@ -300,7 +303,10 @@ Chapters.register({
 
   onGrab(g, kind) {
     if (kind === "wallet") say(NPCS.tourist, "is that— my WALLET?!", 2.2, true);
-    if (kind === "baguette") say(NPCS.lady, "carry it NICELY, please.", 2.0);
+    if (kind === "baguette") {
+      say(NPCS.lady, "carry it NICELY, please.", 2.0);
+      g.banner("to the lady at the market gap — and not a single tooth mark.");
+    }
 
     // the sausage: bait, and the butcher knows EXACTLY who took it
     if (kind === "sausage" && !g.tasks.tinydogs.done && NPCS.butcher.state !== "d5chase") {
@@ -346,6 +352,14 @@ Chapters.register({
       id: "kidcoin",
       points: [[2758, 2446], [2804, 2464], [2848, 2482], [2878, 2494], [2896, 2500]],
       activeWhen: (g) => !g.tasks.fountain.done && g.charlie.carrying !== "coin",
+    },
+    // baguette in mouth: the nose points up the alley to the lady at the gap
+    // (there are two ways out of the south — without this, "home" via the park
+    //  gap walks the shopping right past nobody)
+    {
+      id: "ladygap",
+      points: [[2125, 2150], [2125, 1980], [2140, 1820], [2185, 1660], [2235, 1525]],
+      activeWhen: (g) => !g.tasks.basket.done && g.charlie.carrying === "baguette",
     },
   ],
 
