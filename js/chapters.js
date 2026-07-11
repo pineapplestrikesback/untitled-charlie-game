@@ -60,6 +60,13 @@ const Chapters = (() => {
     for (const k in COURAGE_ZONES) delete COURAGE_ZONES[k];
     if (def.courage) Object.assign(COURAGE_ZONES, def.courage);
 
+    // each day rebuilds its items from its def; drop anything carried over from
+    // the day we just finished (advance()->start() doesn't reset G.items, unlike
+    // the manual entry points, so decoy coins, the counter sausage, etc. would
+    // otherwise leak forward as grabbable clutter).
+    G.items = [];
+    G.charlie.carrying = null;
+
     // spawn this day's items (skip any whose task is already done)
     if (def.items) {
       for (const [kind, x, y, taskId] of def.items) {

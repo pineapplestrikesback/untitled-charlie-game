@@ -416,17 +416,17 @@ function d5DrawHuman(ctx, n, t) {
 }
 
 addNPC("butcher", {
-  active: false, bubbleY: 118,
+  chapter: 5, active: false, bubbleY: 118,
   spec: { shirt: "#a34b3f", pants: "#4f4a42", hair: "#3a2c20", beard: true, apron: "#f0e9db" },
   draw: d5DrawHuman,
 });
 addNPC("bakeryLady", {
-  active: false, bubbleY: 118,
+  chapter: 5, active: false, bubbleY: 118,
   spec: { shirt: "#e0a3c0", pants: "#7a6a58", hairStyle: "bun", hair: "#5a4230", apron: "#f5eede" },
   draw: d5DrawHuman,
 });
 addNPC("tourist", {
-  active: false, bubbleY: 122,
+  chapter: 5, active: false, bubbleY: 122,
   spec: { shirt: "#5aa0b0", pants: "#caa76a", hair: "#4a3a28", hat: "straw", camera: true },
   draw: d5DrawHuman,
 });
@@ -443,13 +443,13 @@ function d5Shopper(n, dt) {
   if (n.tx != null) stepToward(n, n.tx, n.ty, 46, dt);
 }
 addNPC("shopperA", {
-  active: false, bubbleY: 116, tx: null,
+  chapter: 5, active: false, bubbleY: 116, tx: null,
   spec: { shirt: "#8a7ab0", pants: "#6a5c4a", hairStyle: "long", hair: "#3a2c20", dress: true },
   update: (dt, t, g) => d5Shopper(NPCS.shopperA, dt),
   draw: d5DrawHuman,
 });
 addNPC("shopperB", {
-  active: false, bubbleY: 116, tx: null,
+  chapter: 5, active: false, bubbleY: 116, tx: null,
   spec: { shirt: "#c98a5a", pants: "#5a6a7a", hair: "#4a3a28" },
   update: (dt, t, g) => d5Shopper(NPCS.shopperB, dt),
   draw: d5DrawHuman,

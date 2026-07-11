@@ -556,7 +556,7 @@ addNPC("balloon3", { active: false, col: "#f2cf7a", phase: 4.2, draw: d7drawBall
 
 // the granny (bench guest) and the plus-one tiny dog
 addNPC("granny", {
-  active: false, bubbleY: 96,
+  chapter: 7, active: false, bubbleY: 96,
   spec: { shirt: "#b9a0c4", pants: "#8a7660", hair: "#cfc7bd", hairStyle: "bun", elderly: true },
   draw: (ctx, n, t) => {
     if (G.chapter !== 7 || n.active === false) return;
@@ -564,7 +564,7 @@ addNPC("granny", {
   },
 });
 addNPC("partyDog2", {
-  active: false, kind: "tinydog", walk: 0,
+  chapter: 7, active: false, kind: "tinydog", walk: 0,
   draw: (ctx, n, t) => {
     if (G.chapter !== 7 || n.active === false) return;
     drawTinyDog(ctx, n.x, n.y, n.dir, t, { walk: n.walk, yapping: false });

@@ -323,7 +323,7 @@ function d2ShooBenchPigeon(g) {
 
 // the biscuit-thief itself — one cheeky pigeon with a plan and no shame
 addNPC("benchPigeon", {
-  active: false, kind: "pigeon", state: "off", pecking: false, bubbleY: 40,
+  chapter: 2, active: false, kind: "pigeon", state: "off", pecking: false, bubbleY: 40,
   draw: (ctx, n, t) => {
     if (G.chapter !== 2 || n.active === false) return;
     drawPigeon(ctx, n.x, n.y, n.dir, t, { pecking: n.pecking, fleeing: n.state === "flee" });
@@ -332,7 +332,7 @@ addNPC("benchPigeon", {
 
 // the bench granny — a new face, stooped and lovely, in her Sunday skirt
 addNPC("grannyBench", {
-  active: false, bubbleY: 96,
+  chapter: 2, active: false, bubbleY: 96,
   spec: { shirt: "#b9a0c4", pants: "#8a7660", hair: "#cfc7bd", hairStyle: "bun", elderly: true, dress: true },
   draw: (ctx, n, t) => {
     if (G.chapter !== 2 || n.active === false) return;

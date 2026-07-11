@@ -189,8 +189,10 @@ Chapters.register({
       g.banner("there it is. exactly where you left it. impeccable filing.");
     }
 
-    // the mail, helpfully returned
-    if (!g.tasks.letter.done && C.carrying === "letter" && near(NPCS.man.x, NPCS.man.y, 95)) {
+    // the mail, helpfully returned (not to a man mid-lunge — rage and gratitude
+    // don't share a beat; he'll accept it once he's back at his post)
+    if (!g.tasks.letter.done && C.carrying === "letter" &&
+        NPCS.man.state === "idle" && near(NPCS.man.x, NPCS.man.y, 95)) {
       g.takeCarried();
       // do NOT enter the shared "readLetter" state here — that branch (npcs.js)
       // fires "the vet. tomorrow." ~1.2s later, and that beat is reserved for the

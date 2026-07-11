@@ -348,9 +348,9 @@ function handleBark(g) {
   if (NPCS.tinydog.state === "idle" && near(NPCS.tinydog, 240)) fleeTinyDog1(g);
   if (g.chapter >= 2 && NPCS.tinydog.state === "street" && near(NPCS.tinydog, 240)) fleeTinyDog2(g);
 
-  // vendor drops a scoop
+  // vendor drops a scoop (a day-2 mechanic only — no phantom scoops later)
   const vd = NPCS.vendor;
-  if (vd.scoopsLeft > 0 && near(vd, 230)) {
+  if (g.chapter === 2 && vd.scoopsLeft > 0 && near(vd, 230)) {
     vd.scoopsLeft--;
     vd.state = "grumble";
     say(vd, "MY SCOOP!", 2, true);

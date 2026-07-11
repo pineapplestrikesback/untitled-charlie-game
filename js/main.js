@@ -496,6 +496,7 @@
         for (const key in NPCS) {
           const n = NPCS[key];
           if (!n.spec || n.active === false) continue;
+          if (n.chapter && G.chapter !== n.chapter) continue; // same gate the draw loop uses
           if (Math.hypot(n.x - C.x, n.y - C.y) < 130) { victim = n; break; }
         }
         if (victim) {
@@ -547,10 +548,15 @@
         const inside = z.inside(G);
         G.checkup.running = activeZone === "checkup" && inside;
         // temptation zones fail if you grab the very thing you're resisting
+        // (the gag fires once per grab — not sixty times a second)
         if (z.temptation && z.guardItem && C.carrying === z.guardItem) {
           G.courage.value = 0;
-          G.banner(z.failText || "…you ate it. it's fine. she's still a good girl.");
+          if (G.courage.tempted !== z.guardItem) {
+            G.courage.tempted = z.guardItem;
+            G.banner(z.failText || "…you ate it. it's fine. she's still a good girl.");
+          }
         } else if (inside && (!z.still || !C.movingNow)) {
+          G.courage.tempted = null;
           G.courage.value = Math.min(1, G.courage.value + z.rate * dt);
           if (G.courage.value >= 1) {
             AudioKit.braveDing();
@@ -559,6 +565,7 @@
             G.courage.value = 0;
           }
         } else {
+          G.courage.tempted = null;
           G.courage.value = Math.max(0, G.courage.value - dt * 0.25);
         }
         const el = document.getElementById("courage");
