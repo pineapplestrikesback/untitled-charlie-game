@@ -8,6 +8,7 @@ const D1 = {
   hintPending: false, // the one-time "hold Q to sniff" nudge is still owed
   peckChatT: 3,       // idle "coo" cadence for the flock
   grillBarks: 0,      // barks landed in the cook's face (3 = he snaps and chases)
+  caughtHint: false,  // the one-time "his back is turned" nudge after a catch
   sockEaten: false,   // the vacuum got the sock (a woof will get it back)
   sockWarned: false,  // the one-time "mind the robot" nudge has fired
   mmfT: 2,            // the sock-holding vacuum's smug "*mmf*" cadence
@@ -170,9 +171,11 @@ Chapters.register({
 
     // the cook takes his post by the platter until the chicken's been had
     D1.grillBarks = 0;
+    D1.caughtHint = false;
     if (!g.tasks.chicken.done) {
       const man = NPCS.man;
       man.state = "idle";
+      man.caughtHer = false;
       man.x = D1_GRILL.x; man.y = D1_GRILL.y; man.dir = -1;
     }
   },
@@ -195,6 +198,11 @@ Chapters.register({
       if (man.state === "idle" && Math.hypot(man.x - D1_GRILL.x, man.y - D1_GRILL.y) > 12) {
         stepToward(man, D1_GRILL.x, D1_GRILL.y, 70, dt);
         man.moving = true;
+      }
+      // caught mid-chase: he's walking it off, and that walk is a window
+      if (man.state === "return" && man.caughtHer && !D1.caughtHint) {
+        D1.caughtHint = true;
+        g.banner("caught. he's walking it off. his back — you'll note — is turned.");
       }
     }
 
@@ -336,6 +344,8 @@ Chapters.register({
           say(man, "RIGHT. that's IT—", 1.8, true);
           man.state = "chase";
           man.chaseT = 4.5;
+          man.chaseT0 = 4.5;   // npcs.js grants a 0.8s lunge before a catch can land
+          man.caughtHer = false;
           AudioKit.startle();
           D1.grillBarks = 0;
         }
@@ -348,8 +358,11 @@ Chapters.register({
   onGrab(g, kind) {
     if (kind === "chicken" && !g.tasks.chicken.done) {
       const man = NPCS.man;
-      // grabbed in his eyeline: straight back on the platter, no harm done
-      if (man.state !== "chase" && Math.hypot(man.x - 946, man.y - 446) < 240) {
+      // grabbed in his eyeline: straight back on the platter, no harm done.
+      // mid-chase he's committed to the pursuit; mid-return his back is
+      // TURNED — either way, a nimble dog may nab it.
+      const attending = man.state !== "chase" && man.state !== "return";
+      if (attending && Math.hypot(man.x - 946, man.y - 446) < 240) {
         say(man, "HEY!! the chicken!!", 2, true);
         AudioKit.startle();
         AudioKit.poke(0.8);
@@ -357,7 +370,10 @@ Chapters.register({
         g.dropItem("chicken", 946, 446);
         g.banner("caught red-pawed. the chicken remains under guard.");
       } else {
-        say(NPCS.lady, "…Charlie has the chicken. Charlie has the CHICKEN.", 2.4);
+        if (man.state === "return" && Math.hypot(man.x - 946, man.y - 446) < 240)
+          say(man, "—oh you absolute MENACE.", 2.2);
+        else
+          say(NPCS.lady, "…Charlie has the chicken. Charlie has the CHICKEN.", 2.4);
         AudioKit.poke(1);
       }
     }

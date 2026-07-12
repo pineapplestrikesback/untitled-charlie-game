@@ -156,9 +156,13 @@ function updateNPCs(dt, t, g) {
   } else if (man.state === "chase") {
     const d = stepToward(man, C.x, C.y, 150, dt);
     man.chaseT -= dt;
-    if (man.chaseT <= 0 || d < 60) {
+    // the catch only counts once the chase has actually RUN a beat (0.8s) —
+    // a point-blank snap must lunge, not end the same frame it began
+    const caught = d < 60 && man.chaseT < (man.chaseT0 || 4.5) - 0.8;
+    if (man.chaseT <= 0 || caught) {
       man.state = "return";
-      say(man, d < 60 ? "…fine." : "🙄", 2);
+      man.caughtHer = caught;
+      say(man, caught ? "…fine." : "🙄", 2);
     }
   } else if (man.state === "return") {
     if (stepToward(man, 700, 560, 90, dt) < 6) man.state = "idle";
