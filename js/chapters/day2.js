@@ -12,7 +12,13 @@ const D2 = {
   fretT: 0,         // granny's fretting cadence while the pigeon pecks
   biscuitT: 0,      // game-time since peace broke out (paces the ceremony)
   invited: false,   // she's offered the half (only then can it be eaten)
+  kidFretT: 3,      // the kid's ball-under-the-van moping cadence
+  yapLineT: 0,      // the frozen kid's complaints, paced
+  ambushBanner: false,  // the one-time "escort has stalled" nudge
+  vanBallBanner: false, // the one-time "it's under the van" explainer
 };
+
+const D2_VAN_BALL = [1500, 668];   // the ball, wedged under the mail van
 
 const D2_PECK = { x: 1668, y: 948 };   // the biscuit end of the bench (pigeon target)
 
@@ -71,7 +77,7 @@ Chapters.register({
   ambience: { light: "noon", weather: null, mood: "street" },
 
   tasks: [
-    ["ball",     "return the kid's ball (a professional retrieval)"],
+    ["ball",     "return the kid's ball (currently under public property)"],
     ["granny",   "sit with the bench granny (mind her biscuit)"],
     ["coin",     "find the vendor's lucky coin (it rolled. coins roll.)"],
     ["mailvan",  "bark at the mail van (it deserves it)"],
@@ -81,7 +87,7 @@ Chapters.register({
   ],
 
   items: [
-    ["ball",      2302, 1072, "ball"],
+    ["ball",      D2_VAN_BALL[0], D2_VAN_BALL[1], "ball"],   // it rolled. under the van.
     ["coin",      1690, 1016, "coin"],   // rolled under the bench, glinting
     ["grannyPet", 1600, 945,  "granny"], // invisible nuzzle target — grab = a hello
   ],
@@ -102,12 +108,17 @@ Chapters.register({
     { wait: 1.3 },
   ],
 
-  // dotted trail leading down to the lucky coin under the bench
+  // dotted trails: down to the lucky coin, and along the kerb to the trapped ball
   scents: [
     {
       id: "coin2",
       activeWhen: (g) => !g.tasks.coin.done && g.charlie.carrying !== "coin",
       points: [[1884, 764], [1812, 858], [1742, 952], [1702, 1006]],
+    },
+    {
+      id: "ball2",
+      activeWhen: (g) => !g.tasks.ball.done && g.charlie.carrying !== "ball",
+      points: [[1668, 942], [1612, 852], [1560, 768], [1516, 700]],
     },
   ],
 
@@ -146,6 +157,10 @@ Chapters.register({
     D2.vanBarks = g.tasks.mailvan.done ? 3 : 0;
     if (g.tasks.mailvan.done) { van.active = false; van.state = "gone"; }
     else { van.active = true; van.state = "idle"; van.x = 1500; van.y = 640; van.dir = 1; }
+
+    // ambush bookkeeping: all transient. a save mid-ambush restores the dog to
+    // its street post (above) and the escort simply meets it again.
+    D2.kidFretT = 3; D2.yapLineT = 0; D2.ambushBanner = false; D2.vanBallBanner = false;
   },
 
   onUpdate(g, dt, t) {
@@ -171,10 +186,59 @@ Chapters.register({
       g.completeTask("coin");
     }
 
-    // walk the kid home: once the ball's back, they trail you to their door
+    // the kid mopes about the trapped ball until the van's been dealt with
+    if (!g.tasks.ball.done && NPCS.mailvan.active && NPCS.mailvan.state === "idle") {
+      D2.kidFretT -= dt;
+      if (D2.kidFretT <= 0 && near(NPCS.kid.x, NPCS.kid.y, 260)) {
+        D2.kidFretT = 9 + Math.random() * 3;
+        say(NPCS.kid, ["my ball went under the mail van…",
+                       "the van just PARKED on it. rude."][Math.floor(Math.random() * 2)], 2.8);
+      }
+    }
+
+    // walk the kid home: once the ball's back, they trail you to their door.
+    // unless a certain tiny dog decides today is the day it CHOOSES VIOLENCE
+    // (loudly, from a safe distance) — then the escort stalls until Charlie
+    // removes the obstruction. the dog is driven here in "d2ambush"/"d2yap"
+    // (states npcs.js doesn't know), so the legacy 110px street-flee can't
+    // defuse the beat before it lands.
     if (g.tasks.ball.done && !g.tasks.walkkid.done) {
       const kid = NPCS.kid;
-      if (Math.hypot(kid.x - C.x, kid.y - C.y) > 60) stepToward(kid, C.x, C.y, 150, dt);
+      const td = NPCS.tinydog;
+      if (!g.tasks.tinydog2.done && td.state === "street" &&
+          Math.hypot(td.x - kid.x, td.y - kid.y) < 420) {
+        td.state = "d2ambush";
+        say(td, "yip yip yip!!", 1.6);
+        if (AudioKit.yip) AudioKit.yip();
+      }
+      let frozen = false;
+      if (td.state === "d2ambush" || td.state === "d2yap") {
+        const dKid = Math.hypot(td.x - kid.x, td.y - kid.y);
+        if (td.state === "d2ambush") {
+          stepToward(td, kid.x, kid.y, 190, dt);   // faster than the kid: no outrunning this
+          td.walk += dt * 10;
+          if (dKid < 160) td.state = "d2yap";
+        } else {
+          td.dir = kid.x > td.x ? 1 : -1;
+        }
+        frozen = td.state === "d2yap" && dKid < 200;
+        // Charlie looming close is all it actually takes. it knows. it goes.
+        if (Math.hypot(C.x - td.x, C.y - td.y) < 110) d2SeeOffAmbush(g);
+      }
+      if (frozen) {
+        kid.dir = NPCS.tinydog.x > kid.x ? 1 : -1;
+        D2.yapLineT -= dt;
+        if (D2.yapLineT <= 0) {
+          D2.yapLineT = 4 + Math.random() * 2;
+          say(kid, ["it won't let me PAST—", "Charlieee. it's doing a menace."][Math.floor(Math.random() * 2)], 2.4);
+        }
+        if (!D2.ambushBanner) {
+          D2.ambushBanner = true;
+          g.banner("the escort has stalled. remove the yapping obstruction.");
+        }
+      } else if (Math.hypot(kid.x - C.x, kid.y - C.y) > 60) {
+        stepToward(kid, C.x, C.y, 150, dt);
+      }
       if (Math.hypot(kid.x - D2_DOOR.x, kid.y - D2_DOOR.y) < 85) {
         kid.x = D2_DOOR.x; kid.y = D2_DOOR.y; kid.dir = -1;
         say(kid, "this is me!! thanks Charlie!!", 3, true);
@@ -183,6 +247,10 @@ Chapters.register({
         g.completeTask("walkkid");
       }
     }
+    // an ambush with no escort left to ambush stands down to its street post
+    if (g.tasks.walkkid.done &&
+        (NPCS.tinydog.state === "d2ambush" || NPCS.tinydog.state === "d2yap"))
+      NPCS.tinydog.state = "street";
 
     // ---- the granny's biscuit: a cheeky pigeon wants it; you disagree ----
     if (!g.tasks.granny.done && D2.grannyStage >= 1) {
@@ -260,6 +328,12 @@ Chapters.register({
   onBark(g) {
     const C = g.charlie;
 
+    // a woof also settles the escort ambush (looming works too; see onUpdate)
+    const td = NPCS.tinydog;
+    if ((td.state === "d2ambush" || td.state === "d2yap") &&
+        Math.hypot(C.x - td.x, C.y - td.y) < 240)
+      d2SeeOffAmbush(g);
+
     // a woof sees the biscuit-thief off the bench
     const bp = NPCS.benchPigeon;
     if (bp.active && bp.state === "peck" && Math.hypot(C.x - bp.x, C.y - bp.y) < 240)
@@ -283,6 +357,23 @@ Chapters.register({
   },
 
   onGrab(g, kind) {
+    // the ball stays wedged while the van squats on it — the van has to GO.
+    // (the mailvan task is the key; barking it off frees the ball. interlock!)
+    if (kind === "ball" && !g.tasks.ball.done) {
+      const van = NPCS.mailvan;
+      if (van.active && van.state !== "gone" && van.x < 1600) {
+        g.takeCarried();
+        g.dropItem("ball", D2_VAN_BALL[0], D2_VAN_BALL[1]);
+        say(NPCS.kid, "it's UNDER the van!!", 2.2);
+        if (AudioKit.poke) AudioKit.poke(0.5);
+        if (!D2.vanBallBanner) {
+          D2.vanBallBanner = true;
+          g.banner("the ball is under the van. the van has to GO. (it deserves a barking-at anyway.)");
+        }
+        return;
+      }
+    }
+
     // an empty-mouthed E next to the granny = a very good hello (mirrors digging).
     // the hello starts the visit — and the visit has an uninvited guest.
     if (kind === "grannyPet" && !g.tasks.granny.done) {
@@ -307,6 +398,18 @@ Chapters.register({
 });
 
 // ---- day-2 NPCs, created up front (inert until the day begins) ----
+
+// the yapping obstruction stands down: hand the dog straight to the legacy
+// "flee2" runner (npcs.js), which walks it home and ticks tinydog2 on arrival
+function d2SeeOffAmbush(g) {
+  const td = NPCS.tinydog;
+  if (td.state !== "d2ambush" && td.state !== "d2yap") return;
+  td.state = "flee2";
+  say(td, "YIP—", 1.2);
+  if (AudioKit.yip) AudioKit.yip();
+  if (AudioKit.startle) AudioKit.startle();
+  g.banner("obstruction removed. the escort resumes.");
+}
 
 // send the biscuit-thief packing; two shoos and it gives the bench up for good
 function d2ShooBenchPigeon(g) {

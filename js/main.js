@@ -424,6 +424,7 @@
     const C = G.charlie;
 
     G.sniffing = G.state === "play" && !inputBlocked() && (!!keys["q"] || G.touchSniff);
+    C.sprinting = false; // re-earned every frame in the movement block below
 
     // digging locks Charlie in place for a moment, kicking up dirt
     if (G.dig) {
@@ -457,6 +458,8 @@
 
       const len = Math.hypot(mx, my);
       C.movingNow = len > 0;
+      // chapters need to know about zoomies (the kitten has OPINIONS on fast)
+      C.sprinting = sprint && len > 0;
       if (len > 0) {
         mx /= len; my /= len;
         let speed = (sprint ? 350 : 225) * (1 - C.fear * 0.4) *

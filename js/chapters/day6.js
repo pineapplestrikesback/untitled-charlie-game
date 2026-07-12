@@ -4,14 +4,22 @@
 // ---- day-6 transient state (reset in onEnter, rebuilt from what's done) ----
 const D6 = {
   laundry: 0,        // laundry items returned to the basket (0..3)
-  gateBarks: 0,      // barks landed at the banging gate
+  gateBarks: 0,      // ON-BEAT barks landed at the banging gate (the duet)
+  gateMiss: 0,       // mistimed barks (2 earns the "bark WHEN it bangs" hint)
+  lastClackT: -99,   // g.dayT of the last clack — barks count within 1.1s of it
   manJob: null,      // null | "toGate" | "backFromGate" | "toPorch" | "porched"
   poweredOut: false, // the lights have gone (dusk + gentle rain)
   clackT: 1.5,       // gate-clack cadence
   meowT: 1,          // kitten meow cadence
+  kittenSpot: 0,     // which cover the kitten's darted to (0 = her bush)
+  dartCd: 0,         // dart cooldown so one zoom can't chain-spook her
+  dartBanner: false, // the one-time "try NOT being fast" nudge
   brrT: 2,           // shivering-tiny-dog "brr" cadence
   dogCower: 0,       // seconds the tiny dog freezes after a bark near it
 };
+
+// the kitten's covers: her bush, the hedge, the crate — she cycles when zoomed at
+const D6_COVERS = [[180, 640], [690, 1050], [1100, 430]];
 
 // the flashlight only turns up once the storm's been faced AND the chores are in.
 function d6powerReady(g) {
@@ -78,7 +86,10 @@ Chapters.register({
   scents: [
     {
       id: "kitten6",
-      activeWhen: (g) => !g.tasks.kitten.done && g.charlie.carrying !== "kittenItem",
+      // only while she's still in her original bush — after a dart the static
+      // trail would lie, so the meow (which follows her) takes over as the cue
+      activeWhen: (g) => !g.tasks.kitten.done && g.charlie.carrying !== "kittenItem" &&
+        D6.kittenSpot === 0,
       points: [[430, 700], [360, 690], [300, 675], [250, 660], [200, 648]],
     },
     {
@@ -99,7 +110,9 @@ Chapters.register({
     // reset day-6 progress, then rebuild it from the ticked-off tasks
     D6.laundry = g.tasks.laundry.done ? 3 : 0;
     D6.gateBarks = g.tasks.gate6.done ? 3 : 0;
+    D6.gateMiss = 0; D6.lastClackT = -99;
     D6.clackT = 1.5; D6.meowT = 1; D6.brrT = 2; D6.dogCower = 0;
+    D6.kittenSpot = 0; D6.dartCd = 0; D6.dartBanner = false;
     D6.manJob = null;
     D6.poweredOut = d6powerReady(g);
 
@@ -198,6 +211,7 @@ Chapters.register({
         D6.clackT -= dt;
         if (D6.clackT <= 0) {
           D6.clackT = 2.2 + Math.random() * 1.5;
+          D6.lastClackT = g.dayT;   // the beat: barks land within 1.1s of this
           if (AudioKit.drop) AudioKit.drop();
           say(NPCS.gate6sign, "*clack*", 1.3);
         }
@@ -217,12 +231,38 @@ Chapters.register({
       if (stepToward(NPCS.man, 700, 560, 120, dt) < 8) { D6.manJob = null; NPCS.man.dir = -1; }
     }
 
-    // ---- kitten: meow cue while she's still out in the bush ----
+    // ---- kitten: she is very small, and zoomies are very large ----
+    // sprint at her and she darts to the next cover (sprite AND the grabbable
+    // ground item move in lockstep — they must never desync). walk, and she
+    // stays put, exactly as before. day 4 taught Shift; day 6 teaches restraint.
     if (!g.tasks.kitten.done && C.carrying !== "kittenItem") {
+      const k = NPCS.strayKitten;
+      D6.dartCd = Math.max(0, D6.dartCd - dt);
+      if (k.active && C.sprinting && D6.dartCd <= 0 &&
+          Math.hypot(C.x - k.x, C.y - k.y) < 130) {
+        g.spawnHearts(k.x, k.y - 10, 3, "・");   // dust where she WAS
+        D6.kittenSpot = (D6.kittenSpot + 1) % D6_COVERS.length;
+        const [nx, ny] = D6_COVERS[D6.kittenSpot];
+        k.x = nx; k.y = ny; k.dir = C.x > nx ? 1 : -1;
+        const ki = g.items.find((i) => i.kind === "kittenItem" && !i.held);
+        if (ki) { ki.x = nx; ki.y = ny; }
+        D6.dartCd = 1.2;
+        say(k, "!!", 1.2);
+        if (AudioKit.meow) AudioKit.meow();
+        if (!D6.dartBanner) {
+          D6.dartBanner = true;
+          g.banner("she is very small and you are very fast. try NOT being fast.");
+        }
+      }
+    }
+
+    // …and the meow cue follows her to whichever cover she's under now
+    if (!g.tasks.kitten.done && C.carrying !== "kittenItem") {
+      const [kx, ky] = D6_COVERS[D6.kittenSpot];
       D6.meowT -= dt;
       if (D6.meowT <= 0) {
-        D6.meowT = near(D6_BUSH.x, D6_BUSH.y, 400) ? 2.5 + Math.random() * 2 : 1;
-        if (near(D6_BUSH.x, D6_BUSH.y, 400) && AudioKit.meow) AudioKit.meow();
+        D6.meowT = near(kx, ky, 400) ? 2.5 + Math.random() * 2 : 1;
+        if (near(kx, ky, 400) && AudioKit.meow) AudioKit.meow();
       }
     }
     // …carried gently to the lady, who is beside herself
@@ -299,14 +339,24 @@ Chapters.register({
   onBark(g) {
     const C = g.charlie;
 
-    // gate6: three barks near the banging gate and the man comes running
+    // gate6: the duet. the gate clacks on its own beat; a bark COUNTS only in
+    // the 1.1s after a clack. mistimed woofs never reset the tally (kindness),
+    // they just confuse the household. three on the beat brings the man running.
     if (!g.tasks.gate6.done && !D6.manJob && Math.hypot(C.x - D6_GATE.x, C.y - D6_GATE.y) < 200) {
-      D6.gateBarks++;
-      if (D6.gateBarks >= 3) {
-        D6.manJob = "toGate";
-        say(NPCS.man, "the gate! on it—", 2);
-      } else {
+      if (g.dayT - D6.lastClackT < 1.1) {
+        D6.gateBarks++;
         say(NPCS.gate6sign, "*BANG*", 1.2, true);
+        if (D6.gateBarks === 1) say(NPCS.man, "…did the gate just answer?", 2.2);
+        else if (D6.gateBarks === 2) say(NPCS.man, "is the DOG doing the gate?", 2.2);
+        if (D6.gateBarks >= 3) {
+          D6.manJob = "toGate";
+          say(NPCS.man, "the gate! on it—", 2);
+        }
+      } else {
+        D6.gateMiss++;
+        if (D6.gateMiss === 2) g.banner("bark WHEN it bangs. call it a duet.");
+        else if (D6.gateMiss > 2 && D6.gateMiss % 3 === 0)
+          say(NPCS.lady, "what are we barking at, exactly?", 2.2);
       }
     }
 

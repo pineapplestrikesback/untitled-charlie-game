@@ -8,7 +8,24 @@ const D1 = {
   hintPending: false, // the one-time "hold Q to sniff" nudge is still owed
   peckChatT: 3,       // idle "coo" cadence for the flock
   grillBarks: 0,      // barks landed in the cook's face (3 = he snaps and chases)
+  sockEaten: false,   // the vacuum got the sock (a woof will get it back)
+  sockWarned: false,  // the one-time "mind the robot" nudge has fired
+  mmfT: 2,            // the sock-holding vacuum's smug "*mmf*" cadence
 };
+
+// the vacuum's real home — its orbit centre drifts while it stalks the sock,
+// so onEnter must be able to put the centre back where it belongs
+const D1_VAC_HOME = { x: 560, y: 660 };
+
+// the robot surrenders the sock (barked at, or bested by a brave dog)
+function d1VacDropSock(g, line) {
+  if (!D1.sockEaten) return;
+  D1.sockEaten = false;
+  const v = NPCS.vacuum;
+  g.dropItem("sock", v.x, v.y + 24);
+  say(v, line, 1.8);
+  if (AudioKit.startle) AudioKit.startle();
+}
 
 // the cook's post: planted right by the chicken platter until it's been stolen
 const D1_GRILL = { x: 1010, y: 490 };
@@ -116,11 +133,14 @@ Chapters.register({
       td.fled1 = false; td.fled2 = false; td.wanderT = 0;
     }
     // also reset the vacuum for a true fresh morning: replaying day 1 with the
-    // vacuum already docked would make its task uncompletable
+    // vacuum already docked would make its task uncompletable. the orbit centre
+    // drifts during the sock hunt, so it goes back where it belongs here too.
+    v.homeX = D1_VAC_HOME.x; v.homeY = D1_VAC_HOME.y;
     if (!g.tasks.vacuum.done) {
       v.defeated = false; v.active = true; v.state = "idle";
       v.x = v.homeX; v.y = v.homeY;
     }
+    D1.sockEaten = false; D1.sockWarned = false; D1.mmfT = 2;
     const pm = NPCS.postman;
     if (g.tasks.postman.done) { pm.everActive = true; pm.active = false; pm.x = -500; }
     else { pm.everActive = false; pm.active = false; pm.barks = 0; pm.droppedLetter = false; pm.x = -300; pm.y = -300; }
@@ -235,6 +255,39 @@ Chapters.register({
     const v = NPCS.vacuum;
     if (v.active && !v.defeated) {
       g.addFear(1 - Math.hypot(C.x - v.x, C.y - v.y) / 200);
+
+      // …and it has OPINIONS about laundry. npcs.js re-plots the orbit from
+      // homeX/homeY every frame, so the stalk drifts the CENTRE, not the body —
+      // the whole orbit slides after a sock-carrying dog. outrunnable, but
+      // crossing its territory with washing is a gamble.
+      const driftTo = (tx, ty, rate) => {
+        const dx = tx - v.homeX, dy = ty - v.homeY, d = Math.hypot(dx, dy);
+        if (d > 6) { v.homeX += (dx / d) * rate * dt; v.homeY += (dy / d) * rate * dt; }
+      };
+      if (!g.tasks.laundry0.done && !D1.sockEaten && C.carrying === "sock") {
+        if (Math.hypot(C.x - v.x, C.y - v.y) < 320) driftTo(C.x, C.y, 70);
+        else driftTo(D1_VAC_HOME.x, D1_VAC_HOME.y, 60);
+        // close enough: the slurp. it is involuntary. it is a robot.
+        // (55px: it has to practically nose her. a sprint through the territory
+        //  usually makes it; an amble through the middle is asking for it.)
+        if (Math.hypot(C.x - v.x, C.y - v.y) < 55) {
+          g.takeCarried();
+          D1.sockEaten = true;
+          say(v, "*sluuurp*", 1.6);
+          if (AudioKit.poke) AudioKit.poke(0.8);
+          g.banner("the sock is GONE. the robot has TASTE. (a firm woof might negotiate.)");
+        }
+      } else {
+        driftTo(D1_VAC_HOME.x, D1_VAC_HOME.y, 60);
+      }
+      if (D1.sockEaten) {
+        D1.mmfT -= dt;
+        if (D1.mmfT <= 0) {
+          D1.mmfT = 4 + Math.random() * 2;
+          say(v, "*mmf*", 1.3);
+          g.spawnHearts(v.x, v.y - 22, 1, "🧦");   // it can't quite keep it down
+        }
+      }
     }
 
     // the flock coos amongst itself until it's dealt with
@@ -257,6 +310,12 @@ Chapters.register({
   onBark(g) {
     // a bark near the lawn scatters every pigeon within earshot
     const C = g.charlie;
+
+    // a firm woof at the sock-thief: negotiation successful
+    if (D1.sockEaten && Math.hypot(C.x - NPCS.vacuum.x, C.y - NPCS.vacuum.y) < 200) {
+      d1VacDropSock(g, "ptooey.");
+      g.banner("sock recovered. the robot will pretend this never happened.");
+    }
     if (!g.tasks.pigeons.done) {
       for (const key of ["d1pigeonA", "d1pigeonB", "d1pigeonC"]) {
         const p = NPCS[key];
@@ -302,7 +361,14 @@ Chapters.register({
         AudioKit.poke(1);
       }
     }
-    if (kind === "sock" && Math.random() < 0.5) say(NPCS.lady, "Charlie — not the washing—", 1.8);
+    if (kind === "sock") {
+      if (Math.random() < 0.5) say(NPCS.lady, "Charlie — not the washing—", 1.8);
+      // the route to the lady crosses vacuum territory. forewarned is forepawed.
+      if (!D1.sockWarned && NPCS.vacuum.active && !NPCS.vacuum.defeated) {
+        D1.sockWarned = true;
+        g.banner("mind the robot. it has OPINIONS about laundry.");
+      }
+    }
   },
 
   courage: {
@@ -312,6 +378,8 @@ Chapters.register({
       inside: (g) => Math.hypot(g.charlie.x - NPCS.vacuum.x, g.charlie.y - NPCS.vacuum.y) < 170,
       rate: 1 / 3,
       onDone: (g) => {
+        // a bested robot keeps no trophies
+        d1VacDropSock(g, "…*mmf*. fine.");
         NPCS.vacuum.defeated = true;
         g.completeTask("vacuum");
         g.banner("the vacuum has been dealt with. so brave.");

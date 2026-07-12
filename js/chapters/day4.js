@@ -29,6 +29,7 @@ const D4 = {
   warnT: 0,           // cooldown on the "wet dog incoming" panic line
   zoomHintT: 0,       // counts down to the one-time zoomies nudge (0 = not owed)
   omFretT: 2,         // the old man's can't-see-a-thing fretting cadence
+  loomHinted: false,  // the one-time "something LOUDER" nudge at the blanket
 };
 
 // the four ducks are day-4 residents; their draw/update no-op every other day.
@@ -131,10 +132,15 @@ Chapters.register({
     pa.active = true; pa.x = D4POS.picnicA[0]; pa.y = D4POS.picnicA[1]; pa.dir = -1; pa.distractT = 0;
     const pb = NPCS.picnicB;
     pb.active = true; pb.x = D4POS.picnicB[0]; pb.y = D4POS.picnicB[1]; pb.dir = 1; pb.snoreT = 2;
+    pb.awakeT = 0; pb.armsUp = false;
 
-    // the squirrel — at large in the park, or already scolding from the oak
+    // the squirrel — at large in the park, or already scolding from the oak.
+    // its hide-behind-the-sleeper saga is transient: rebuilt to "idle" whenever
+    // the task's undone, whatever stage a mid-day save was taken in.
     const sq = NPCS.squirrel;
     sq.active = true; sq.spooked = false; sq.bounding = false;
+    sq.stage = "idle"; sq.hideSide = 1; sq.swapCd = 0; sq.hideLineSaid = false;
+    D4.loomHinted = false;
     if (g.tasks.squirrel.done) { sq.atOak = true; sq.x = D4POS.oak[0]; sq.y = D4POS.oak[1] + 20; sq.dir = 1; }
     else { sq.atOak = false; sq.x = D4POS.squirrel[0]; sq.y = D4POS.squirrel[1]; sq.dir = -1; }
 
@@ -273,6 +279,20 @@ Chapters.register({
   },
   onBark(g) {
     const C = g.charlie;
+
+    // a woof near the sleeping picnicker evicts his tenant (the squirrel's
+    // castle has one weakness: it snores). he's up ~2s, then back to it.
+    const sq = NPCS.squirrel;
+    if (sq.stage === "hiding" &&
+        Math.hypot(C.x - NPCS.picnicB.x, C.y - NPCS.picnicB.y) < 200) {
+      const pb = NPCS.picnicB;
+      pb.awakeT = 2.2; pb.armsUp = true;
+      say(pb, "WUH— SQUIRREL?!", 2.2, true);
+      sq.stage = "toOak";
+      say(sq, "!!", 1);
+      if (AudioKit.startle) AudioKit.startle();
+    }
+
     // sausage: a woof from the FAR side turns the awake picnicker's head for a
     // few seconds. that's your window. (too close and they never look away.)
     if (!g.tasks.sausage.done) {
@@ -385,27 +405,69 @@ addNPC("picnicA", { chapter: 4,
   },
 });
 
-// the snoozing picnicker: does absolutely nothing, gloriously
+// the snoozing picnicker: does absolutely nothing, gloriously — unless a
+// certain woof evicts a certain tenant, at which point he does ONE thing
 addNPC("picnicB", { chapter: 4,
-  active: false, bubbleY: 108, snoreT: 2,
+  active: false, bubbleY: 108, snoreT: 2, awakeT: 0, armsUp: false,
   spec: { shirt: "#8a7ab0", pants: "#6a5c4a", hairStyle: "bun", hair: "#5a4230" },
   update: (dt, t, g) => {
     const n = NPCS.picnicB;
     if (G.chapter !== 4) return;
+    if (n.awakeT > 0) {
+      n.awakeT -= dt;
+      if (n.awakeT <= 0) {
+        n.armsUp = false; n.snoreT = 5;
+        say(n, "…as I was saying. zzz.", 2.4);
+      }
+      return;
+    }
     n.snoreT -= dt;
     if (n.snoreT <= 0) { n.snoreT = 4 + Math.random() * 3; say(n, "zzz…", 2.2); if (AudioKit.snore) AudioKit.snore(); }
   },
 });
 
-// the squirrel: bolts for the oak the instant Charlie gets close, then scolds
+// the squirrel: bolts for cover the instant Charlie gets close — and today's
+// cover of choice is the sleeping picnicker. it circles him like furniture.
+// looming can't win (it just switches sides); a woof near the sleeper can.
 addNPC("squirrel", { chapter: 4,
   active: false, kind: "squirrel", bubbleY: 44, atOak: false, spooked: false, bounding: false,
+  stage: "idle", hideSide: 1, swapCd: 0, hideLineSaid: false,
   update: (dt, t, g) => {
-    const n = NPCS.squirrel, C = g.charlie;
+    const n = NPCS.squirrel, C = g.charlie, pb = NPCS.picnicB;
     if (G.chapter !== 4 || n.atOak) { if (n.atOak) n.bounding = false; return; }
     const dC = Math.hypot(C.x - n.x, C.y - n.y);
-    if (n.spooked || dC < 150) {
-      n.spooked = true; n.bounding = true;
+    if (n.stage === "idle") {
+      n.bounding = false;
+      if (dC < 150) { n.stage = "toBlanket"; n.spooked = true; say(n, "!!", 1); }
+    } else if (n.stage === "toBlanket") {
+      n.bounding = true;
+      const side = C.x > pb.x ? -1 : 1;   // whichever side of the sleeper is away
+      if (stepToward(n, pb.x + side * 30, pb.y + 8, 320, dt) < 10) {
+        n.stage = "hiding"; n.hideSide = side; n.swapCd = 0;
+        say(n, "(you can't see me.)", 2);
+        if (!n.hideLineSaid) {
+          n.hideLineSaid = true;
+          say(NPCS.picnicA, "…it's hiding behind him. the CHEEK.", 2.6);
+        }
+      }
+    } else if (n.stage === "hiding") {
+      n.bounding = false;
+      n.swapCd = Math.max(0, n.swapCd - dt);
+      const away = C.x > pb.x ? -1 : 1;
+      // a looming dog just makes it orbit the sleeping man (0.7s hysteresis —
+      // standing dead-centre over him mustn't strobe the sides every frame)
+      if (away !== n.hideSide && n.swapCd <= 0 && dC < 90) {
+        n.hideSide = away; n.swapCd = 0.7;
+        say(n, "chk!", 0.8);
+        if (!D4.loomHinted) {
+          D4.loomHinted = true;
+          g.banner("looming won't work. something LOUDER might.");
+        }
+      }
+      stepToward(n, pb.x + n.hideSide * 30, pb.y + 8, 260, dt);
+      n.dir = C.x > n.x ? 1 : -1;
+    } else if (n.stage === "toOak") {
+      n.bounding = true;
       const d = stepToward(n, D4POS.oak[0], D4POS.oak[1] + 20, 320, dt);
       if (d < 40) {
         n.atOak = true; n.bounding = false; n.x = D4POS.oak[0]; n.y = D4POS.oak[1] + 20; n.dir = 1;
@@ -416,7 +478,7 @@ addNPC("squirrel", { chapter: 4,
           g.banner("the squirrel is safely up its tree. it is livid. you're welcome.");
         }
       }
-    } else n.bounding = false;
+    }
   },
 });
 
