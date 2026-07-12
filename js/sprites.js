@@ -1115,6 +1115,21 @@ function drawItemIcon(ctx, kind, x, y, t, held = false) {
       ctx.restore();
       break;
     }
+    case "bell": {
+      // the butcher's brass service bell. it dings. it must be yours.
+      ctx.fillStyle = "#6a5136";
+      ell(ctx, 0, 2, 10, 3); ctx.fill();               // wooden base
+      ctx.fillStyle = "#d3a93a";
+      ctx.beginPath(); ctx.arc(0, -2, 8.5, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#efce62";
+      ctx.beginPath(); ctx.arc(-2, -3, 5.5, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#b8922e";
+      rr(ctx, -2, -13, 4, 3.5, 1.5); ctx.fill();       // the button. the DINGER.
+      const bg = Math.sin(t * 3.2) * 0.5 + 0.5;        // a proud little glint
+      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      ell(ctx, -5 + bg * 9, -6, 1.5, 1.5); ctx.fill();
+      break;
+    }
     case "scrap": {
       // a butcher's meat scrap
       ctx.fillStyle = "#c56b52";

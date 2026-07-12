@@ -13,12 +13,28 @@ const D5POS = {
   counter:   [1932, 2004],                             // the butcher's sausage display
   stall1:    [2000, 2400],   baguette: [2000, 2470],
   stall2:    [2450, 2400],   wallet:   [2540, 2472],
+  bell:      [1980, 1992],                             // the service bell (east end of the counter)
+  coverSpot: [1988, 2028],   // where the bakery lady stands when she minds his till
+  sulk:      [2260, 1300],   // the evicted pigeons regroup here, on the street
+  doghouse:  [380, 830],     // where bells (and biscuits, and Charlies) belong
 };
+
+// the bakery display spots the revenge flock raids (the old peck spots)
+const D5_RAID = [[2300, 2140], [2362, 2172], [2412, 2132]];
 
 // day-5 transient state (reset in onEnter, rebuilt from what's done)
 const D5 = {
   chaseT: 0,     // seconds left on the butcher's pursuit
   kidFretT: 2,   // the kid's lost-wish moping cadence
+  // ---- the bell heist ----
+  coverArrived: false,  // the bakery lady has reached his counter
+  noticeT: 0,           // seconds of unanswered pecking before she notices
+  shooT: 0,             // small beat between raiders landing and a home shoo
+  saidPutAway: false,   // one-time "bell's put away" nudge at the bare counter
+  saidCoverBounce: false, // one-time "hers is minding itself" banner
+  saidGuardBounce: false, // one-time "he has legs" banner
+  saidRaidLanded: false,  // one-time "grudge, redeployed" banner
+  saidBellGone: false,    // the butcher's post-heist line, once
 };
 
 // pigeons + the two market tiny dogs are day-5 residents; their draw/update
@@ -58,6 +74,8 @@ Chapters.register({
     ["fountain",   "fish the kid's wish out of the fountain"],
     ["photo",      "pose for the tourist's photo (majestically)"],
     ["basket",     "deliver the baguette to the lady with honour"],
+    ["bellsteal",  "the butcher's service bell. it dings. it must be yours"],
+    ["bellhome",   "escort the bell home. it lives with you now"],
   ],
 
   // wallet, coins and baguette wait in the world (skipped on restore if done).
@@ -68,7 +86,9 @@ Chapters.register({
     ["coin",     D5POS.coin[0],     D5POS.coin[1],     "fountain"],
     ["coin",     D5POS.decoyA[0],   D5POS.decoyA[1],   "fountain"],
     ["coin",     D5POS.decoyB[0],   D5POS.decoyB[1],   "fountain"],
-    ["sausage",  D5POS.counter[0],  D5POS.counter[1],  "tinydogs"],
+    // the sausage is bait twice over (the stampede, then the heist) — it
+    // respawns until the LATER of its two jobs is done
+    ["sausage",  D5POS.counter[0],  D5POS.counter[1],  "bellsteal"],
     ["baguette", D5POS.baguette[0], D5POS.baguette[1], "basket"],
   ],
 
@@ -117,13 +137,23 @@ Chapters.register({
     const tour = NPCS.tourist; tour.active = true; tour.x = D5POS.tourist[0]; tour.y = D5POS.tourist[1]; tour.dir = 1; tour.armsUp = false;
     NPCS.shopperA.active = true; NPCS.shopperB.active = true;
 
-    // --- the bakery pigeons (respawn only if they haven't been cleared) ---
-    const pspots = [[2300, 2140], [2362, 2172], [2412, 2132]];
+    // --- the bakery pigeons: pecking the bakery (uncleared), sulking on the
+    // street with a grudge (cleared, heist pending), or gone for good ---
+    const pspots = D5_RAID;
     d5Pigeons().forEach((p, i) => {
       const cleared = g.tasks.pigeons2.done;
-      p.active = !cleared;
-      p.fleeing = false; p.fled = cleared;
-      p.x = pspots[i][0]; p.y = pspots[i][1]; p.dir = i % 2 ? 1 : -1; p.pecking = true;
+      p.fleeing = false; p.fled = cleared; p.flying = false;
+      if (!cleared) {
+        p.active = true; p.mode = null;
+        p.x = pspots[i][0]; p.y = pspots[i][1]; p.dir = i % 2 ? 1 : -1; p.pecking = true;
+      } else if (!g.tasks.bellsteal.done) {
+        // the evicted flock, regrouped in plain sight — a tool with wings
+        p.active = true; p.mode = "sulk"; p.pecking = true;
+        p.x = D5POS.sulk[0] + (i - 1) * 46; p.y = D5POS.sulk[1] + (i % 2) * 26;
+        p.dir = i % 2 ? 1 : -1;
+      } else {
+        p.active = false; p.mode = null; // revenge had; retired with honours
+      }
     });
 
     // --- the tiny dog AND its associate, loitering by the stalls ---
@@ -140,6 +170,20 @@ Chapters.register({
     D5.chaseT = 0;
     D5.kidFretT = 2;
     butcher.state = "idle"; butcher.walk = 0;
+
+    // --- the bell heist: everyone back to their marks, nudges re-armed ---
+    baker.guard = "post";
+    D5.coverArrived = false; D5.noticeT = 0; D5.shooT = 0;
+    D5.saidPutAway = false; D5.saidCoverBounce = false; D5.saidGuardBounce = false;
+    D5.saidRaidLanded = false; D5.saidBellGone = false;
+    // the bell itself is dynamic (its existence depends on TWO tasks, so it
+    // can't live in the items array). rebuild it wherever the tasks say it is:
+    if (!g.items.some((i) => i.kind === "bell") && g.charlie.carrying !== "bell") {
+      if (g.tasks.bellhome.done) g.dropItem("bell", 404, 856);           // installed at home
+      else if (g.tasks.bellsteal.done) g.dropItem("bell", g.charlie.x + 30, g.charlie.y); // mid-escort quit
+      else if (g.tasks.pigeons2.done) g.dropItem("bell", D5POS.bell[0], D5POS.bell[1]);   // out on the counter
+      // (pigeons2 undone: the bell is put away — it doesn't exist yet)
+    }
   },
 
   onUpdate(g, dt, t) {
@@ -203,18 +247,21 @@ Chapters.register({
         if (!d.fled && !d.fleeing && d.active &&
             Math.hypot(butcher.x - d.x, butcher.y - d.y) < 180) d5FleeDog(g, d);
       D5.chaseT -= dt;
-      const caught = Math.hypot(butcher.x - C.x, butcher.y - C.y) < 55;
+      // 0.8s of lunge before a catch can land — grabbing the bait right under
+      // his nose must start a chase, not end one (same grace as the day-1 cook)
+      const caught = D5.chaseT < 8.2 && Math.hypot(butcher.x - C.x, butcher.y - C.y) < 55;
       if (caught || D5.chaseT <= 0) {
+        const baitStillNeeded = !g.tasks.tinydogs.done || !g.tasks.bellsteal.done;
         if (caught && C.carrying === "sausage") {
           g.takeCarried();
-          if (!g.tasks.tinydogs.done) g.dropItem("sausage", D5POS.counter[0], D5POS.counter[1]);
+          if (baitStillNeeded) g.dropItem("sausage", D5POS.counter[0], D5POS.counter[1]);
           say(butcher, "…mine, I believe. the NERVE.", 2.6, true);
         } else {
           say(butcher, "…the DIGNITY of the thing.", 2.4);
         }
         // any sausage dropped mid-chase goes back on the counter with him
         const loose = g.items.find((i) => i.kind === "sausage" && !i.held);
-        if (loose && !g.tasks.tinydogs.done) {
+        if (loose && baitStillNeeded) {
           g.removeItem(loose);
           if (!g.itemAt("sausage", D5POS.counter[0], D5POS.counter[1], 8))
             g.dropItem("sausage", D5POS.counter[0], D5POS.counter[1]);
@@ -225,8 +272,132 @@ Chapters.register({
       butcher.moving = true; butcher.walk += dt * 6;
       if (stepToward(butcher, D5POS.butcher[0], D5POS.butcher[1], 110, dt) < 8) {
         butcher.state = "idle"; butcher.dir = 1;
+        // home again — and the counter is one bell lighter
+        if (g.tasks.bellsteal.done && !g.tasks.bellhome.done && !D5.saidBellGone) {
+          D5.saidBellGone = true;
+          say(butcher, "…the BELL as well. the sheer NERVE of the dog. (…keep it. it suits you.)", 3.6);
+        }
       }
     }
+
+    // ================= the bell heist =================
+    const baker = NPCS.bakeryLady;
+
+    // the bell, self-healing wherever the tasks say it should be (a dropped
+    // or quit-on bell must never strand the chain — day-6 chicken precedent)
+    if (!g.items.some((i) => i.kind === "bell") && C.carrying !== "bell") {
+      if (g.tasks.bellhome.done) {
+        if (!g.itemAt("bell", 404, 856, 8)) g.dropItem("bell", 404, 856);
+      } else if (g.tasks.bellsteal.done) g.dropItem("bell", C.x + 30, C.y);
+      else if (g.tasks.pigeons2.done) g.dropItem("bell", D5POS.bell[0], D5POS.bell[1]);
+    }
+
+    // nosing the bare counter before the pigeons are dealt with: a pointer
+    if (!g.tasks.pigeons2.done && !D5.saidPutAway && near(D5POS.bell[0], D5POS.bell[1], 130)) {
+      D5.saidPutAway = true;
+      say(butcher, "bell's put away till those pigeons clear off my street.", 2.8);
+    }
+
+    if (g.tasks.pigeons2.done && !g.tasks.bellsteal.done) {
+      // ---- the cover: his chase starts, she minds his till ----
+      if (baker.guard === "post") {
+        if (butcher.state === "d5chase") {
+          baker.guard = "cover"; D5.coverArrived = false; D5.noticeT = 0;
+          say(baker, "go on, chase her — I've got your till.", 2.4);
+        }
+      } else if (baker.guard === "cover") {
+        if (!D5.coverArrived) {
+          baker.moving = true; baker.walk = (baker.walk || 0) + dt * 7;
+          if (stepToward(baker, D5POS.coverSpot[0], D5POS.coverSpot[1], 170, dt) < 8) {
+            D5.coverArrived = true; baker.dir = -1;
+          }
+        }
+        // hand-back: he's home and idle again, nothing to mind
+        if (butcher.state === "idle" &&
+            Math.hypot(butcher.x - D5POS.butcher[0], butcher.y - D5POS.butcher[1]) < 14) {
+          baker.guard = "recall";
+          say(baker, "all quiet. NOTHING happened.", 2.2);
+        }
+        // raiders pecking her unminded display: she notices in a beat
+        if (d5Pigeons().some((p) => p.mode === "peck")) {
+          D5.noticeT += dt;
+          if (D5.noticeT > 1.2) {
+            baker.guard = "recall";
+            say(baker, "the ÉCLAIRS—", 2, true);
+            if (AudioKit.startle) AudioKit.startle();
+          }
+        }
+      } else if (baker.guard === "recall") {
+        baker.moving = true; baker.walk = (baker.walk || 0) + dt * 7;
+        if (stepToward(baker, D5POS.bakery[0], D5POS.bakery[1], 170, dt) < 8) {
+          baker.guard = "post"; baker.dir = -1; D5.noticeT = 0;
+        }
+      }
+
+      // ---- the flock: sulks on the street, raids on YOUR say-so ----
+      for (let i = 0; i < 3; i++) {
+        const p = d5Pigeons()[i];
+        if (p.active === false && p.mode) p.active = true;
+        if (p.mode === "sulk") {
+          p.flying = false; p.pecking = true;
+          const hx = D5POS.sulk[0] + (i - 1) * 46, hy = D5POS.sulk[1] + (i % 2) * 26;
+          if (Math.hypot(p.x - hx, p.y - hy) > 4) stepToward(p, hx, hy, 60, dt);
+        } else if (p.mode === "raid") {
+          p.flying = true; p.pecking = false;
+          if (stepToward(p, D5_RAID[i][0], D5_RAID[i][1], 260, dt) < 8) {
+            p.mode = "peck"; p.flying = false; p.pecking = true;
+            D5.shooT = 0.8;   // even a home shoo lets them LAND first (readability)
+            if (!D5.saidRaidLanded && baker.guard !== "post") {
+              D5.saidRaidLanded = true;
+              g.banner("the pigeons you evicted, redeployed. today the grudge works for YOU.");
+            }
+          }
+        } else if (p.mode === "home") {
+          p.flying = true; p.pecking = false;
+          if (stepToward(p, D5POS.sulk[0] + (i - 1) * 46, D5POS.sulk[1] + (i % 2) * 26, 260, dt) < 8)
+            p.mode = "sulk";
+        }
+      }
+      // a raid against a MINDED bakery gets exactly nowhere
+      if (d5Pigeons().some((p) => p.mode === "peck") && baker.guard === "post") {
+        D5.shooT -= dt;
+        if (D5.shooT <= 0) {
+          say(baker, "NOT today, gentlemen.", 2, true);
+          for (const p of d5Pigeons()) if (p.mode === "peck" || p.mode === "raid") p.mode = "home";
+        }
+      }
+    } else if (g.tasks.bellsteal.done) {
+      // heist done: the flock retires; a stranded cover walks home
+      for (const p of d5Pigeons()) {
+        if (p.mode === "sulk") { p.active = false; p.mode = null; }
+        else if (p.mode === "raid" || p.mode === "peck") p.mode = "home";
+        else if (p.mode === "home" &&
+                 Math.hypot(p.x - D5POS.sulk[0], p.y - D5POS.sulk[1]) < 90) { p.active = false; p.mode = null; }
+        else if (p.mode === "home") { p.flying = true; stepToward(p, D5POS.sulk[0], D5POS.sulk[1], 260, dt); }
+      }
+      if (baker.guard && baker.guard !== "post") {
+        baker.moving = true;
+        if (stepToward(baker, D5POS.bakery[0], D5POS.bakery[1], 170, dt) < 8) {
+          baker.guard = "post"; baker.dir = -1;
+        }
+      }
+    }
+
+    // ---- bellhome: the long escort ends at the doghouse (carried in, or
+    // dropped within the radius — the day-3 biscuit convention) ----
+    if (g.tasks.bellsteal.done && !g.tasks.bellhome.done &&
+        ((C.carrying === "bell" && near(D5POS.doghouse[0], D5POS.doghouse[1], 110)) ||
+         g.itemAt("bell", D5POS.doghouse[0], D5POS.doghouse[1], 110))) {
+      if (C.carrying === "bell") g.takeCarried();
+      else { const b = g.items.find((i) => i.kind === "bell" && !i.held); if (b) g.removeItem(b); }
+      g.dropItem("bell", 404, 856);   // its spot now. forever.
+      if (AudioKit.braveDing) AudioKit.braveDing();
+      if (AudioKit.hearts) AudioKit.hearts();
+      g.spawnHearts(404, 830, 6, "🔔");
+      g.completeTask("bellhome");
+      g.banner("the bell lives here now. you may ring it whenever you like. (you will.)");
+    }
+    // ================= end bell heist =================
 
     // ---- tinydogs: both must scurry north past the gap (y<1560) ----
     if (!g.tasks.tinydogs.done) {
@@ -288,6 +459,31 @@ Chapters.register({
       for (const p of d5Pigeons())
         if (!p.fleeing && !p.fled && near(p.x, p.y, 260)) d5ScatterPigeon(p);
 
+    // the sulking flock: these are not pigeons that scatter. these are pigeons
+    // WAITING FOR A SIGNAL. a woof within earshot deploys the grudge at the
+    // bakery display — where it lands depends on who's minding the éclairs.
+    if (g.tasks.pigeons2.done && !g.tasks.bellsteal.done) {
+      let deployed = false;
+      for (const p of d5Pigeons()) {
+        if (p.mode !== "sulk" || Math.hypot(C.x - p.x, C.y - p.y) > 220) continue;
+        p.mode = "raid";
+        deployed = true;
+      }
+      if (deployed) {
+        say(NPCS.mktPigeon2, "coo. (at LAST.)", 1.6);
+        if (AudioKit.poke) AudioKit.poke(0.5);
+      }
+    }
+
+    // the installed bell: barking near it DINGS it. this serves no purpose.
+    if (g.tasks.bellhome.done) {
+      const b = g.items.find((i) => i.kind === "bell" && !i.held);
+      if (b && Math.hypot(C.x - b.x, C.y - b.y) < 140) {
+        if (AudioKit.braveDing) AudioKit.braveDing();
+        g.spawnHearts(b.x, b.y - 14, 1, "🔔");
+      }
+    }
+
     // …and the tiny dogs? feeling brave today. the first woof gets sass back;
     // it takes a second to actually move each one. (a stampeding butcher is faster.)
     if (!g.tasks.tinydogs.done)
@@ -308,13 +504,46 @@ Chapters.register({
       g.banner("to the lady at the market gap — and not a single tooth mark.");
     }
 
-    // the sausage: bait, and the butcher knows EXACTLY who took it
-    if (kind === "sausage" && !g.tasks.tinydogs.done && NPCS.butcher.state !== "d5chase") {
+    // the sausage: bait, and the butcher knows EXACTLY who took it.
+    // (it stays bait for the bell heist even after the stampede is done)
+    if (kind === "sausage" && (!g.tasks.tinydogs.done || !g.tasks.bellsteal.done) &&
+        NPCS.butcher.state !== "d5chase") {
       NPCS.butcher.state = "d5chase";
       D5.chaseT = 9;
       say(NPCS.butcher, "OI!! COME BACK WITH THAT—", 2.4, true);
       if (AudioKit.startle) AudioKit.startle();
       if (AudioKit.poke) AudioKit.poke(1);
+    }
+
+    // the bell: guarded by whoever is nearest — HIS post, or HER solidarity.
+    // the grab only sticks when both keepers are genuinely elsewhere.
+    if (kind === "bell" && !g.tasks.bellsteal.done) {
+      const bx = D5POS.bell[0], by = D5POS.bell[1];
+      const dButcher = Math.hypot(NPCS.butcher.x - bx, NPCS.butcher.y - by);
+      const dBaker = Math.hypot(NPCS.bakeryLady.x - bx, NPCS.bakeryLady.y - by);
+      if (Math.min(dButcher, dBaker) < 240) {
+        g.takeCarried();
+        g.dropItem("bell", bx, by);
+        if (AudioKit.poke) AudioKit.poke(0.6);
+        if (dButcher <= dBaker) {
+          say(NPCS.butcher, "paws OFF the bell, madam.", 2.2, true);
+          if (!D5.saidGuardBounce) {
+            D5.saidGuardBounce = true;
+            g.banner("guarded. of course. he has legs, though — and you know what makes them GO.");
+          }
+        } else {
+          say(NPCS.bakeryLady, "not on MY watch, pet.", 2.2, true);
+          if (!D5.saidCoverBounce) {
+            D5.saidCoverBounce = true;
+            g.banner("she's minding HIS counter. hers is minding itself.");
+          }
+        }
+      } else {
+        g.completeTask("bellsteal");
+        if (AudioKit.braveDing) AudioKit.braveDing();
+        g.spawnHearts(g.charlie.x, g.charlie.y - 60, 5, "🔔");
+        g.banner("the bell is YOURS. now — home, with honour and at speed.");
+      }
     }
 
     // fountain coins: strangers' wishes go straight back where they were.
@@ -341,6 +570,21 @@ Chapters.register({
     g.spawnHearts(npc.x, npc.y - 60, 3);
   },
 
+  onTaskDone(g, id) {
+    // the pigeons clear off → the bell comes out. and somewhere north of the
+    // gap, three evictees regroup and start holding a grudge.
+    if (id === "pigeons2" && !g.tasks.bellsteal.done) {
+      if (!g.items.some((i) => i.kind === "bell") && g.charlie.carrying !== "bell")
+        g.dropItem("bell", D5POS.bell[0], D5POS.bell[1]);
+      say(NPCS.butcher, "right. pigeons gone. the bell comes back out.", 2.8);
+      g.banner("a service bell has appeared at the butcher's. it dings. you hear it from HERE.");
+      d5Pigeons().forEach((p, i) => {
+        p.active = true; p.fleeing = false; p.flying = true; p.mode = "home";
+        p.x = D5POS.sulk[0] + (i - 1) * 60; p.y = D5POS.sulk[1] - 240 - i * 40;
+      });
+    }
+  },
+
   scents: [
     {
       id: "wallet",
@@ -360,6 +604,16 @@ Chapters.register({
       id: "ladygap",
       points: [[2125, 2150], [2125, 1980], [2140, 1820], [2185, 1660], [2235, 1525]],
       activeWhen: (g) => !g.tasks.basket.done && g.charlie.carrying === "baguette",
+    },
+    // bell in mouth: the long way home — alley, gap, street, garden, doghouse
+    {
+      id: "bellhome",
+      points: [
+        [2050, 1975], [2125, 1800], [2125, 1620], [2140, 1490], [2260, 1440],
+        [2260, 1330], [2260, 1120], [2230, 930], [2120, 760], [1900, 700],
+        [1600, 690], [1320, 672], [1140, 700], [900, 790], [620, 825], [460, 830],
+      ],
+      activeWhen: (g) => !g.tasks.bellhome.done && g.charlie.carrying === "bell",
     },
   ],
 
@@ -387,7 +641,10 @@ Chapters.register({
 
     pastry: {
       label: "tilt the head… deploy the charm… almost…",
+      // no charming an absent baker — she must be at her post (the guard
+      // machine ALWAYS walks her back, so this can never strand the task)
       active: (g) => !g.tasks.pastry.done &&
+        (NPCS.bakeryLady.guard || "post") === "post" &&
         Math.hypot(g.charlie.x - D5POS.charmSpot[0], g.charlie.y - D5POS.charmSpot[1]) < 112,
       inside: (g) => Math.hypot(g.charlie.x - D5POS.charmSpot[0], g.charlie.y - D5POS.charmSpot[1]) < 92,
       rate: 1 / 3,
@@ -435,7 +692,7 @@ addNPC("butcher", {
   draw: d5DrawHuman,
 });
 addNPC("bakeryLady", {
-  chapter: 5, active: false, bubbleY: 118,
+  chapter: 5, active: false, bubbleY: 118, guard: "post",
   spec: { shirt: "#e0a3c0", pants: "#7a6a58", hairStyle: "bun", hair: "#5a4230", apron: "#f5eede" },
   draw: d5DrawHuman,
 });
@@ -480,7 +737,9 @@ function d5PigeonUpdate(n, dt) {
 }
 function d5PigeonDraw(ctx, n, t) {
   if (G.chapter !== 5 || n.active === false) return;
-  drawPigeon(ctx, n.x, n.y, n.dir, t, { pecking: n.pecking && !n.fleeing, fleeing: n.fleeing });
+  // `flying` is the revenge flock's wings-out pose (chapter-driven flight,
+  // no d5PigeonUpdate involvement — `fleeing` would double-move them)
+  drawPigeon(ctx, n.x, n.y, n.dir, t, { pecking: n.pecking && !n.fleeing && !n.flying, fleeing: n.fleeing || n.flying });
 }
 addNPC("mktPigeon1", { active: false, kind: "pigeon", update: (dt) => d5PigeonUpdate(NPCS.mktPigeon1, dt), draw: d5PigeonDraw });
 addNPC("mktPigeon2", { active: false, kind: "pigeon", update: (dt) => d5PigeonUpdate(NPCS.mktPigeon2, dt), draw: d5PigeonDraw });
