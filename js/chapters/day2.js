@@ -16,6 +16,7 @@ const D2 = {
   yapLineT: 0,      // the frozen kid's complaints, paced
   ambushBanner: false,  // the one-time "escort has stalled" nudge
   vanBallBanner: false, // the one-time "it's under the van" explainer
+  scoopBanner: false,   // the one-time "repeat offender" pointer at the granny
 };
 
 const D2_VAN_BALL = [1500, 668];   // the ball, wedged under the mail van
@@ -161,6 +162,11 @@ Chapters.register({
     // ambush bookkeeping: all transient. a save mid-ambush restores the dog to
     // its street post (above) and the escort simply meets it again.
     D2.kidFretT = 3; D2.yapLineT = 0; D2.ambushBanner = false; D2.vanBallBanner = false;
+    D2.scoopBanner = false;
+
+    // the vendor's scoop supply: day 5 and day 7 pin scoopsLeft to 0, so a
+    // replayed day 2 would leave the icecream task unbarkable without this
+    NPCS.vendor.scoopsLeft = g.tasks.icecream.done ? 0 : 1;
   },
 
   onUpdate(g, dt, t) {
@@ -312,6 +318,50 @@ Chapters.register({
       }
     }
 
+    // ---- the repeat offender: the biscuit-thief has NOTICED your ice cream ----
+    // one villain, two puzzles: the granny's pigeon problem and your dessert
+    // problem are the same problem. settle her saga (it leaves for GOOD) and the
+    // scoop is safe forever — or be quick, or be loud.
+    const bp = NPCS.benchPigeon;
+    if (!g.tasks.icecream.done && bp.state !== "gone") {
+      const scoop = g.items.find((i) => i.kind === "scoop" && !i.held);
+      if (scoop && (bp.state === "off" || bp.state === "peck")) {
+        // it spots the upgrade. it abandons everything. it has no shame.
+        if (bp.state === "peck" && D2.grannyStage === 1)
+          say(NPCS.grannyBench, "…it's after someone ELSE'S lunch now. the CHEEK.", 2.6);
+        if (bp.state === "off") { bp.x = scoop.x + 240; bp.y = scoop.y - 320; }
+        bp.active = true; bp.state = "scoopDive"; bp.pecking = false;
+        bp.dir = scoop.x > bp.x ? 1 : -1;
+      }
+    }
+    // the dive and the getaway run OUTSIDE the granny gate — a stage-0 or
+    // post-saga pigeon must still fly its own errands (and exits) cleanly
+    if (bp.state === "scoopDive") {
+      const scoop = g.items.find((i) => i.kind === "scoop" && !i.held);
+      if (!scoop) {
+        bp.state = "scoopFlee"; bp.dir = 1;   // snatched from under it. it wasn't even hungry.
+      } else if (stepToward(bp, scoop.x, scoop.y - 6, 240, dt) < 12) {
+        g.removeItem(scoop);
+        bp.carryScoop = true;
+        bp.state = "scoopFlee"; bp.dir = bp.x < 1600 ? 1 : -1;
+        NPCS.vendor.scoopsLeft++;   // she scoops another, muttering — never a dead end
+        NPCS.vendor.state = "grumble"; NPCS.vendor.timer2 = 0;
+        say(NPCS.vendor, "the PIGEON. the ABSOLUTE—", 2.4, true);
+        if (AudioKit.startle) AudioKit.startle();
+        if (!D2.scoopBanner) {
+          D2.scoopBanner = true;
+          g.banner("your ice cream, airlifted. that pigeon is a REPEAT OFFENDER — ask the bench granny.");
+        }
+      }
+    } else if (bp.state === "scoopFlee") {
+      bp.x += bp.dir * 190 * dt; bp.y -= 165 * dt;
+      if (bp.y < 320) {
+        bp.active = false; bp.carryScoop = false;
+        bp.state = (D2.pigeonShoos >= 2 || g.tasks.granny.done) ? "gone" : "off";
+        D2.pigeonT = Math.max(D2.pigeonT, 3 + Math.random() * 2);   // biscuit rounds resume politely
+      }
+    }
+
     // the ice cream, richly deserved
     if (!g.tasks.icecream.done) {
       const scoop = g.items.find((i) => i.kind === "scoop");
@@ -338,6 +388,14 @@ Chapters.register({
     const bp = NPCS.benchPigeon;
     if (bp.active && bp.state === "peck" && Math.hypot(C.x - bp.x, C.y - bp.y) < 240)
       d2ShooBenchPigeon(g);
+
+    // …and a woof at the dive-bomber aborts the heist. the scoop is SAVED.
+    // (no shoo tally — that ledger is strictly biscuit business)
+    if (bp.active && bp.state === "scoopDive" && Math.hypot(C.x - bp.x, C.y - bp.y) < 240) {
+      bp.state = "scoopFlee";
+      bp.dir = C.x > bp.x ? -1 : 1;
+      if (AudioKit.startle) AudioKit.startle();
+    }
 
     // three barks at the mail van and it thinks better of the whole street
     const van = NPCS.mailvan;
@@ -426,10 +484,19 @@ function d2ShooBenchPigeon(g) {
 
 // the biscuit-thief itself — one cheeky pigeon with a plan and no shame
 addNPC("benchPigeon", {
-  chapter: 2, active: false, kind: "pigeon", state: "off", pecking: false, bubbleY: 40,
+  chapter: 2, active: false, kind: "pigeon", state: "off", pecking: false, carryScoop: false, bubbleY: 40,
   draw: (ctx, n, t) => {
     if (G.chapter !== 2 || n.active === false) return;
-    drawPigeon(ctx, n.x, n.y, n.dir, t, { pecking: n.pecking, fleeing: n.state === "flee" });
+    drawPigeon(ctx, n.x, n.y, n.dir, t, {
+      pecking: n.pecking,
+      fleeing: n.state === "flee" || n.state === "scoopDive" || n.state === "scoopFlee",
+    });
+    if (n.carryScoop) {   // the loot, clutched in tiny triumphant feet
+      ctx.fillStyle = "#f6d8e0";
+      ell(ctx, n.x, n.y + 10, 6, 5); ctx.fill();
+      ctx.fillStyle = "#e8b7c6";
+      ell(ctx, n.x - 2, n.y + 8, 2.5, 2); ctx.fill();
+    }
   },
 });
 

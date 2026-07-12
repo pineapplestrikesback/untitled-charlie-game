@@ -16,6 +16,7 @@ const D6 = {
   dartBanner: false, // the one-time "try NOT being fast" nudge
   brrT: 2,           // shivering-tiny-dog "brr" cadence
   dogCower: 0,       // seconds the tiny dog freezes after a bark near it
+  braveHintT: 0,     // cooldown on the "it needs to see a brave dog" pointer
 };
 
 // the kitten's covers: her bush, the hedge, the crate — she cycles when zoomed at
@@ -111,7 +112,7 @@ Chapters.register({
     D6.laundry = g.tasks.laundry.done ? 3 : 0;
     D6.gateBarks = g.tasks.gate6.done ? 3 : 0;
     D6.gateMiss = 0; D6.lastClackT = -99;
-    D6.clackT = 1.5; D6.meowT = 1; D6.brrT = 2; D6.dogCower = 0;
+    D6.clackT = 1.5; D6.meowT = 1; D6.brrT = 2; D6.dogCower = 0; D6.braveHintT = 0;
     D6.kittenSpot = 0; D6.dartCd = 0; D6.dartBanner = false;
     D6.manJob = null;
     D6.poweredOut = d6powerReady(g);
@@ -286,10 +287,22 @@ Chapters.register({
         td.dir = C.x > td.x ? 1 : -1;
         D6.brrT -= dt;
         if (D6.brrT <= 0) { D6.brrT = 3 + Math.random() * 2; say(td, "brr.", 1.4); }
+        D6.braveHintT = Math.max(0, D6.braveHintT - dt);
         if (Math.hypot(C.x - td.x, C.y - td.y) < 90) {
-          td.state = "d6follow";
-          say(td, "(…okay. you.)", 2);
-          g.spawnHearts(td.x, td.y - 40, 2);
+          if (!g.tasks.thunder.done) {
+            // it won't follow ANYONE who hasn't faced the sky yet. the pointer
+            // re-surfaces on a cooldown — a beat this quiet must never read as a bug
+            if (D6.braveHintT <= 0) {
+              D6.braveHintT = 25;
+              say(td, "!!", 1.4);
+              if (AudioKit.whine) AudioKit.whine();
+              g.banner("it won't move. the sky is still shouting. it needs to see a dog be BRAVE about that first.");
+            }
+          } else {
+            td.state = "d6follow";
+            say(td, "(…you stood right in it. okay. you.)", 2.4);
+            g.spawnHearts(td.x, td.y - 40, 2);
+          }
         }
       } else if (td.state === "d6follow") {
         if (D6.dogCower > 0) {

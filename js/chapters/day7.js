@@ -13,7 +13,20 @@ const D7 = {
   huddling: false,   // the conspirators are mid-whisper by the table (pile unwatched)
   huddleT: 3,        // countdown to the next huddle (or its end, while huddling)
   flinched: false,   // the tiny dogs' it's-a-WELCOME-woof lesson has landed
+  // ---- the supply raid ----
+  raider: null,      // the guest currently running Charlie's own playbook
+  raidPhase: null,   // "run" (closing in) | "drag" (making off with the goods)
+  raidItem: null,    // the fumbled supply, riding along in tiny triumph
+  raidCd: 0,         // breather between raids
+  raidBanner: false, // the one-time "your own playbook" teacher
+  dragX: 0, dragY: 0,
 };
+
+// the raid stands down (woofed at, delighted, out-sprinted, or out of season)
+function d7AbortRaid() {
+  D7.raider = null; D7.raidPhase = null; D7.raidItem = null;
+  D7.raidCd = 6;
+}
 
 // the invitation pile and where the conspirators drift to whisper about cake
 const D7_PILE   = { x: 700, y: 608 };
@@ -174,6 +187,8 @@ Chapters.register({
     D7.hbdStarted = g.tasks.hbd.done;
     D7.huddling = false; D7.huddleT = 3;
     D7.flinched = g.tasks.entertain.done;
+    D7.raider = null; D7.raidPhase = null; D7.raidItem = null;
+    D7.raidCd = 0; D7.raidBanner = false;
 
     // shared cast that goDay(7) leaves at their constructor defaults — pin them.
     const v = NPCS.vacuum;                       // the robot vacuum: fast asleep
@@ -359,10 +374,71 @@ Chapters.register({
       }
     }
 
+    // ---- the supply raid: your own playbook, used against you ----
+    // all week she stole from guards. today the BORED guests try her tricks on
+    // the party supplies — and the real counter isn't a chase, it's a welcome.
+    const raidOn = !g.tasks.supplies.done && !g.tasks.entertain.done && !g.cutscene.active;
+    D7.raidCd = Math.max(0, D7.raidCd - dt);
+    const carryingSupply = C.carrying === "sausage" || C.carrying === "breadstick";
+    if (raidOn && !D7.raider && D7.raidCd <= 0 && carryingSupply &&
+        C.x < 1230 &&                              // garden only — no fence-clipping chases
+        Math.hypot(C.x - 890, C.y - 500) > 150) {  // deliveries get to LAND
+      const cands = [NPCS.tinydog, NPCS.partyDog2]
+        .filter((d) => d && d.active !== false && !(d.cowerT > 0))
+        .sort((a, b) => Math.hypot(a.x - C.x, a.y - C.y) - Math.hypot(b.x - C.x, b.y - C.y));
+      if (cands[0]) {
+        D7.raider = cands[0]; D7.raidPhase = "run";
+        say(D7.raider, "yip!!", 1.2);
+        if (AudioKit.yip) AudioKit.yip();
+      }
+    }
+    if (D7.raider) {
+      const d = D7.raider;
+      if (d.cowerT > 0 || !raidOn) {
+        // a woof said WELCOME instead — or the season's over. either way: joy.
+        if (D7.raidItem) D7.raidItem = null;   // whatever it held stays where it lies
+        d7AbortRaid();
+      } else if (D7.raidPhase === "run") {
+        if (!carryingSupply) d7AbortRaid();    // nothing to fumble — game off
+        else if (Math.hypot(C.x - 890, C.y - 500) < 150) d7AbortRaid();  // loses its nerve near the ADULTS' table
+        else {
+          stepToward(d, C.x, C.y, 240, dt);
+          d.walk = (d.walk || 0) + dt * 10;
+          if (Math.hypot(d.x - C.x, d.y - C.y) < 46) {
+            const kind = C.carrying;
+            g.takeCarried();
+            g.dropItem(kind, C.x + 10, C.y + 6);
+            D7.raidItem = g.items.find((i) => i.kind === kind && !i.held &&
+              Math.hypot(i.x - C.x, i.y - C.y) < 40) || null;
+            const ang = Math.atan2(880 - C.y, 430 - C.x);   // 260px toward the doghouse, no further
+            D7.dragX = C.x + Math.cos(ang) * 260;
+            D7.dragY = C.y + Math.sin(ang) * 260;
+            D7.raidPhase = "drag";
+            say(d, "yip!! (got one!!)", 1.6, true);
+            if (AudioKit.yip) AudioKit.yip();
+            if (!D7.raidBanner) {
+              D7.raidBanner = true;
+              g.banner("your own playbook, used against you. (it has never been invited to ANYTHING. a gentle woof might fix that.)");
+            }
+          }
+        }
+      } else if (D7.raidPhase === "drag") {
+        const it = D7.raidItem;
+        if (!it || it.held || !g.items.includes(it)) d7AbortRaid();   // snatched back off its back
+        else {
+          const dd = stepToward(d, D7.dragX, D7.dragY, 200, dt);
+          d.walk = (d.walk || 0) + dt * 9;
+          it.x = d.x - d.dir * 14; it.y = d.y + 10;
+          if (dd < 12) { say(d, "(…for the pile.)", 1.6); d7AbortRaid(); }
+        }
+      }
+    }
+
     // ---- the tiny dogs: gentle wander by the doghouse, zoomies when delighted -
     if (!g.tasks.feast.done) {
       for (const d of [NPCS.tinydog, NPCS.partyDog2]) {
         if (!d || d.active === false) continue;
+        if (d === D7.raider) continue;             // mid-heist; the machine above drives it
         if (d.cowerT > 0) { d.cowerT -= dt; continue; }   // frozen mid-flinch, briefly
         d.wanderT = (d.wanderT || 0) - dt;
         const sp = d.zoom ? 130 : 42;
@@ -445,6 +521,8 @@ Chapters.register({
       }
       if (nnear(d1, 200) || nnear(d2, 200)) {
         D7.entertainCount++;
+        // a welcomed dog forgets whatever heist it was mid-way through
+        if (D7.raider && nnear(D7.raider, 200)) d7AbortRaid();
         const who = Math.random() < 0.5 ? d1 : d2;
         if (who) say(who, "yip! yip!", 1.2);
         if (AudioKit.yip) AudioKit.yip();
@@ -525,7 +603,11 @@ Chapters.register({
         goose.state = "retreat";
         const bs = g.items.find((i) => i.kind === "breadstick" && !i.held);
         if (bs) g.removeItem(bs);
-        say(goose, "…you allowed this. one professional to another.", 3.6);
+        // if the park toll was ever paid, this is the SECOND time bread has
+        // settled things between these two — and the goose knows she knows
+        say(goose, g.tasks.goosetoll && g.tasks.goosetoll.done
+          ? "…you allowed this. (the usual arrangement. tell no one.)"
+          : "…you allowed this. one professional to another.", 3.6);
         g.completeTask("goosecrash");
         g.banner("the goose took one breadstick and left with its dignity.");
       },

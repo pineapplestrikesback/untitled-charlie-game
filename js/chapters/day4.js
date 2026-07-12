@@ -17,6 +17,10 @@ const D4POS = {
   glasses:   [760, 1990],   // the glasses: in the WEST shallows, under squatting ducks
   kid:       [1250, 2230],  // the kid, with a ball and a plan
   squirrel:  [720, 1930],   // the squirrel starts here, then bolts for the oak
+  // ---- the goose toll ----
+  claim:     [640, 2408],   // where the victory throw lands — the goose's new post
+  breadSpot: [486, 2038],   // the GOOD bread, beside the old man on his bench
+  feedSpots: [[585, 2058], [610, 2020], [628, 2044], [655, 2035]],  // the queue (shallow)
 };
 
 // ---- day-4 transient state (reset in onEnter, rebuilt from what's done) ----
@@ -30,7 +34,24 @@ const D4 = {
   zoomHintT: 0,       // counts down to the one-time zoomies nudge (0 = not owed)
   omFretT: 2,         // the old man's can't-see-a-thing fretting cadence
   loomHinted: false,  // the one-time "something LOUDER" nudge at the blanket
+  // ---- the goose toll ----
+  victoryLineT: 0,    // beat between "BEST at fetch" and the kid's one throw too many
+  victoryFly: false,  // the overcooked ball is airborne
+  saidClaim: false,   // the one-time "the goose has claimed the ball" banner
+  saidNodBounce: false,   // one-time "earn the NOD" teacher
+  saidTollBounce: false,  // one-time "a toll, then" teacher
+  saidBreadBounce: false, // one-time "not SOUNDPROOF" teacher
+  breadWon: false,    // the old man gave it to you fair and square — no re-bounce
+  feedScatterT: 0,    // seconds the duck queue stays scattered (the bread window)
+  crumbT: 2,          // the old man's crumb-toss cadence
+  omBreadChatT: 6,    // his "look at them queue" cadence (the glasses-first bridge)
+  kidTollFretT: 4,    // the kid's the-goose-is-standing-on-it moping cadence
 };
+
+// the toll is live: the ball is claimed and the goose is owed bread
+function d4Claiming(g) { return g.tasks.fetch.done && !g.tasks.goosetoll.done; }
+// the bread exists: there's a toll to pay and the old man can SEE his ducks
+function d4BreadArmed(g) { return d4Claiming(g) && g.tasks.glasses.done; }
 
 // the four ducks are day-4 residents; their draw/update no-op every other day.
 function d4Ducks() { return [NPCS.duck1, NPCS.duck2, NPCS.duck3, NPCS.duck4]; }
@@ -52,6 +73,8 @@ Chapters.register({
     ["wade",     "test the water (for safety reasons)"],
     ["glasses",  "find the old man's glasses (he came to watch the ducks)"],
     ["shake",    "shake dry next to someone (accidentally)"],
+    ["goosetoll", "the goose has claimed the ball. there is a toll. it's bread. it's always bread"],
+    ["ballback",  "spring the ball from goose custody. the kid believes in you"],
   ],
 
   // the sausage waits on the blanket; the glasses in the west shallows (the
@@ -123,6 +146,23 @@ Chapters.register({
     D4.zoomHintT = 0;
     D4.omFretT = 2;
 
+    // the goose toll: theatre flags are transient; a restore skips straight to
+    // wherever the tasks say the chain stands (ball + bread rebuilt below)
+    D4.victoryLineT = 0; D4.victoryFly = false; D4.saidClaim = false;
+    D4.saidNodBounce = false; D4.saidTollBounce = false; D4.saidBreadBounce = false;
+    D4.breadWon = false; D4.feedScatterT = 0; D4.crumbT = 2;
+    D4.omBreadChatT = 6; D4.kidTollFretT = 4;
+    // the claimed ball can't live in the items array (its taskId would be
+    // "fetch", long done) — rebuild it wherever the tasks say it is
+    if (g.tasks.fetch.done && !g.tasks.ballback.done &&
+        !g.items.some((i) => i.kind === "ball") && g.charlie.carrying !== "ball")
+      g.dropItem("ball", D4POS.claim[0], D4POS.claim[1]);
+    // …and the GOOD bread, back on the bench (silently — the announcement
+    // belongs to the moment he first produces it, not to every reload)
+    if (d4BreadArmed(g) &&
+        !g.items.some((i) => i.kind === "breadstick") && g.charlie.carrying !== "breadstick")
+      g.dropItem("breadstick", D4POS.breadSpot[0], D4POS.breadSpot[1]);
+
     // the old man, on his bench by the pond, squinting (his glasses are lost)
     const om = NPCS.oldMan;
     om.active = true; om.x = D4POS.oldMan[0]; om.y = D4POS.oldMan[1]; om.dir = 1;
@@ -153,15 +193,19 @@ Chapters.register({
     d4Ducks().forEach((d, i) => {
       d.active = true; d.x = dspots[i][0]; d.y = dspots[i][1];
       d.westSettler = !westDone && i >= 2;
+      d.feedIdx = i;   // its place in the crumb queue, should one form
       d.scatterT = 0;
       d.dir = i % 2 ? 1 : -1; d.tx = d.x; d.ty = d.y; d.wanderT = 0; d.quackT = 1 + i;
     });
 
-    // THE GOOSE, on its south-shore patrol
+    // THE GOOSE, on its south-shore patrol — unless it has a ball to stand on
     const goose = NPCS.gooseD4;
     goose.active = true; goose.state = "patrol"; goose.menacing = true; goose.honking = false;
     goose.x = D4POS.goose[0]; goose.y = D4POS.goose[1]; goose.dir = 1;
     goose.honkT = 0; goose.patT = 0; goose.tx = D4POS.goose[0]; goose.nodded = g.tasks.goose2.done;
+    if (d4Claiming(g)) {
+      goose.x = D4POS.claim[0]; goose.y = D4POS.claim[1] - 8; goose.dir = -1;
+    }
   },
   onUpdate(g, dt, t) {
     const C = g.charlie;
@@ -260,9 +304,13 @@ Chapters.register({
       D4.omFretT -= dt;
       if (D4.omFretT <= 0 && near(D4POS.oldMan[0], D4POS.oldMan[1], 280)) {
         D4.omFretT = 8 + Math.random() * 4;
-        say(NPCS.oldMan, ["came to watch the ducks. can't see a blessed thing.",
-                          "dropped them by the water somewhere. hopeless.",
-                          "…is that a dog or a large brown duck? see, this is the problem."][Math.floor(Math.random() * 3)], 3);
+        const frets = ["came to watch the ducks. can't see a blessed thing.",
+                       "dropped them by the water somewhere. hopeless.",
+                       "…is that a dog or a large brown duck? see, this is the problem."];
+        // once the toll is live, his bread joins the rotation — the pointer
+        // from "the goose wants bread" to "help HIM first" must exist somewhere
+        if (d4Claiming(g)) frets.push("brought the GOOD bread for the ducks, too. can't see a blessed thing.");
+        say(NPCS.oldMan, frets[Math.floor(Math.random() * frets.length)], 3);
       }
     }
 
@@ -276,6 +324,110 @@ Chapters.register({
       g.completeTask("glasses");
       g.banner("glasses: recovered from duck territory. he can see the ducks now. and you.");
     }
+
+    // ================= the goose toll =================
+    const goose = NPCS.gooseD4;
+
+    // the kid savours the hat-trick, THEN overcooks the victory throw (the beat
+    // lets "you're the BEST at fetch" get read before "and the BIG one—!")
+    if (D4.victoryLineT > 0) {
+      D4.victoryLineT -= dt;
+      if (D4.victoryLineT <= 0) {
+        say(NPCS.kid, "and the BIG one—!", 2);
+        // exactly one ball may fly: a stray loose one (debug day-jumps can
+        // leave the items-array ball unconsumed) is the one that gets thrown
+        const stray = g.items.find((i) => i.kind === "ball" && !i.held);
+        if (stray) g.removeItem(stray);
+        g.dropItem("ball", NPCS.kid.x + 10, NPCS.kid.y + 12);
+        D4.victoryFly = true;
+        if (AudioKit.poke) AudioKit.poke(0.4);
+      }
+    }
+    if (D4.victoryFly) {
+      const ball = g.items.find((i) => i.kind === "ball" && !i.held);
+      if (!ball) D4.victoryFly = false;   // snatched mid-air — the bounce below sorts it out
+      else {
+        const [tx, ty] = D4POS.claim;
+        const dx = tx - ball.x, dy = ty - ball.y, dd = Math.hypot(dx, dy);
+        if (dd > 8) { ball.x += (dx / dd) * 620 * dt; ball.y += (dy / dd) * 620 * dt; }
+        else { ball.x = tx; ball.y = ty; D4.victoryFly = false; }
+      }
+    }
+
+    // the claimed ball must never strand the chain: rebuilt at the goose's feet
+    // whenever it's missing (mirrors onEnter — quits, drops, all of it)
+    if (g.tasks.fetch.done && !g.tasks.ballback.done && !D4.victoryFly && D4.victoryLineT <= 0 &&
+        !g.items.some((i) => i.kind === "ball") && C.carrying !== "ball")
+      g.dropItem("ball", D4POS.claim[0], D4POS.claim[1]);
+
+    if (d4Claiming(g)) {
+      // the moment it PLANTS on the ball, everyone is told whose ball it is now
+      if (!D4.saidClaim && !D4.victoryFly && D4.victoryLineT <= 0) {
+        const ball = g.items.find((i) => i.kind === "ball" && !i.held);
+        if (ball && Math.hypot(goose.x - ball.x, goose.y - (ball.y - 8)) < 26) {
+          D4.saidClaim = true;
+          if (AudioKit.HONK) AudioKit.HONK();
+          say(goose, "HONK.", 1.6, true);
+          g.banner("the goose has claimed the ball. of course it has.");
+        }
+      }
+      // the kid, dispossessed, keeps the situation report coming
+      D4.kidTollFretT -= dt;
+      if (D4.kidTollFretT <= 0 && near(D4POS.kid[0], D4POS.kid[1], 260)) {
+        D4.kidTollFretT = 9 + Math.random() * 3;
+        say(NPCS.kid, ["the goose is STANDING on it. geese don't even LIKE fetch.",
+                       "I'm not getting it. it knows my FACE."][Math.floor(Math.random() * 2)], 2.8);
+      }
+      // paying the toll: bread, delivered to goose customs in person
+      if (C.carrying === "breadstick" && Math.hypot(C.x - goose.x, C.y - goose.y) < 110) {
+        g.takeCarried();
+        say(goose, "…acceptable.", 2.8, true);
+        goose.tx = 560;   // it waddles off the ball with tremendous dignity
+        if (AudioKit.hearts) AudioKit.hearts();
+        g.spawnHearts(goose.x, goose.y - 60, 4);
+        g.completeTask("goosetoll");
+        g.banner("toll paid. the ball is released. the goose will deny this arrangement existed.");
+      }
+    }
+
+    // the GOOD bread: exists only while there's a toll to pay and he can see.
+    // (glasses-first, fetch-first — any order lands here the same)
+    if (d4BreadArmed(g)) {
+      if (!g.items.some((i) => i.kind === "breadstick") && C.carrying !== "breadstick") {
+        g.dropItem("breadstick", D4POS.breadSpot[0], D4POS.breadSpot[1]);
+        say(NPCS.oldMan, "now then. ducks. I brought the GOOD bread.", 3);
+      }
+      D4.feedScatterT = Math.max(0, D4.feedScatterT - dt);
+      // crumbs for the queue, while the bread is still his
+      if (D4.feedScatterT <= 0 &&
+          g.itemAt("breadstick", D4POS.breadSpot[0], D4POS.breadSpot[1], 60)) {
+        D4.crumbT -= dt;
+        if (D4.crumbT <= 0) {
+          D4.crumbT = 2.6 + Math.random() * 1.5;
+          g.spawnHearts(548 + Math.random() * 50, 2058 + Math.random() * 24, 1, "·");
+          if (Math.random() < 0.4 && AudioKit.quack) AudioKit.quack();
+        }
+      }
+      // the bridge for players who fixed his glasses long ago: he TELLS you
+      D4.omBreadChatT -= dt;
+      if (D4.omBreadChatT <= 0 && near(D4POS.oldMan[0], D4POS.oldMan[1], 280)) {
+        D4.omBreadChatT = 10 + Math.random() * 4;
+        say(NPCS.oldMan, ["brought the GOOD bread. they're queuing. look at them queue.",
+                          "one slice each. they KNOW the rules."][Math.floor(Math.random() * 2)], 3);
+      }
+    }
+
+    // the ball, home at last — from goose custody, no less
+    if (g.tasks.goosetoll.done && !g.tasks.ballback.done && C.carrying === "ball" &&
+        Math.hypot(C.x - NPCS.kid.x, C.y - NPCS.kid.y) < 120) {
+      g.takeCarried();
+      say(NPCS.kid, "you argued with the GOOSE?! for ME?!", 3, true);
+      if (AudioKit.hearts) AudioKit.hearts();
+      g.spawnHearts(NPCS.kid.x, NPCS.kid.y - 80, 8);
+      g.completeTask("ballback");
+      g.banner("ball recovered from goose custody. the kid will tell this story for YEARS.");
+    }
+    // ================= end goose toll =================
   },
   onBark(g) {
     const C = g.charlie;
@@ -303,9 +455,70 @@ Chapters.register({
         say(pa, "hm? what was that?", 1.8);
       }
     }
+
+    // the crumb queue is waterproof, not SOUNDPROOF: a woof scatters the
+    // audience, and for a few seconds the bread has no one to be for
+    if (d4BreadArmed(g) && D4.feedScatterT <= 0) {
+      const heard = d4Ducks().some((d) => d.active && Math.hypot(C.x - d.x, C.y - d.y) < 220);
+      if (heard) {
+        D4.feedScatterT = 8;
+        for (const d of d4Ducks()) {
+          d.tx = 960 + Math.random() * 90; d.ty = 2075 + Math.random() * 50;
+          d.wanderT = 2 + Math.random();
+        }
+        if (AudioKit.quack) AudioKit.quack();
+        say(NPCS.oldMan, "oh— OFF you go, then.", 2.2);
+      }
+    }
   },
 
   onGrab(g, kind) {
+    // the claimed ball: the goose is ON it, and grabs bounce until the toll is
+    // paid — UNCONDITIONALLY. (a mid-air snatch of the victory throw must land
+    // the ball right back under goose custody, or the whole chain strands.)
+    if (kind === "ball" && d4Claiming(g)) {
+      const goose = NPCS.gooseD4;
+      g.takeCarried();
+      g.dropItem("ball", D4POS.claim[0], D4POS.claim[1]);
+      D4.victoryFly = false;
+      if (!goose.nodded) {
+        if (AudioKit.HONK) AudioKit.HONK();
+        say(goose, "HONK.", 1.6, true);
+        if (!D4.saidNodBounce) {
+          D4.saidNodBounce = true;
+          g.banner("it is standing ON the ball. it does not rate you. hold your ground — earn the NOD.");
+        }
+      } else {
+        say(goose, "…the ball stays. (bread would settle it. tolls are tolls.)", 3.2, true);
+        if (AudioKit.poke) AudioKit.poke(0.5);
+        if (!D4.saidTollBounce) {
+          D4.saidTollBounce = true;
+          g.banner("a toll, then. somewhere in this park is a man who came to feed the ducks.");
+        }
+      }
+      return;
+    }
+
+    // the GOOD bread: for the ducks while the ducks are there to want it —
+    // and honestly yours once he's handed it over (no re-bouncing a gift)
+    if (kind === "breadstick" && !g.tasks.goosetoll.done && !D4.breadWon) {
+      if (D4.feedScatterT > 0) {
+        D4.breadWon = true;
+        say(NPCS.oldMan, "…well. SOMEONE should have it. don't tell them.", 3);
+        g.spawnHearts(g.charlie.x, g.charlie.y - 55, 3);
+      } else {
+        g.takeCarried();
+        g.dropItem("breadstick", D4POS.breadSpot[0], D4POS.breadSpot[1]);
+        say(NPCS.oldMan, "ah-ah. that's for the DUCKS, love.", 2.6);
+        if (AudioKit.poke) AudioKit.poke(0.5);
+        if (!D4.saidBreadBounce) {
+          D4.saidBreadBounce = true;
+          g.banner("no bread while the ducks are queuing for it. the queue is waterproof. it is not, however, SOUNDPROOF.");
+        }
+      }
+      return;
+    }
+
     if (kind !== "sausage") return;
     const pa = NPCS.picnicA;
     if (pa.distractT > 0) {
@@ -335,7 +548,11 @@ Chapters.register({
     }
   },
 
-  onTaskDone(g, id) {},
+  onTaskDone(g, id) {
+    // the hat-trick lands, the kid gets cocky, and the day's real trouble
+    // starts 1.8 seconds later (long enough to read the fetch celebration)
+    if (id === "fetch" && !g.tasks.goosetoll.done) D4.victoryLineT = 1.8;
+  },
 
   courage: {
     // ducks: stand on the north bank and be brave while they bob and judge you.
@@ -488,6 +705,9 @@ function d4DuckUpdate(n, dt, g) {
   if (G.chapter !== 4) return;
   n.swimming = true;
   const squatting = n.westSettler && !g.tasks.glasses.done;
+  // the crumb queue: bread's out and this duck holds its place at the line
+  // (needs glasses done, so it can never fight the west squat — exclusive)
+  const feeding = !squatting && d4BreadArmed(g);
   // a soggy inspector closing in: paddle off east, with feeling
   if (squatting && (n.scatterT || 0) <= 0 && g.wading &&
       Math.hypot(g.charlie.x - n.x, g.charlie.y - n.y) < 130) {
@@ -497,12 +717,16 @@ function d4DuckUpdate(n, dt, g) {
   }
   n.scatterT = Math.max(0, (n.scatterT || 0) - dt);
   n.wanderT = (n.wanderT || 0) - dt;
-  if (n.wanderT <= 0 && n.scatterT <= 0) {
+  if (feeding && D4.feedScatterT <= 0) {
+    const [fx, fy] = D4POS.feedSpots[n.feedIdx || 0];
+    n.tx = fx; n.ty = fy;
+  } else if (n.wanderT <= 0 && n.scatterT <= 0) {
     n.wanderT = 2 + Math.random() * 3;
     if (squatting) { n.tx = 738 + Math.random() * 55; n.ty = 1988 + Math.random() * 24; }
     else { n.tx = 960 + Math.random() * 90; n.ty = 2070 + Math.random() * 60; }
   }
-  stepToward(n, n.tx != null ? n.tx : n.x, n.ty != null ? n.ty : n.y, n.scatterT > 0 ? 90 : 14, dt);
+  const sp = n.scatterT > 0 ? 90 : feeding ? (D4.feedScatterT > 0 ? 90 : 44) : 14;
+  stepToward(n, n.tx != null ? n.tx : n.x, n.ty != null ? n.ty : n.y, sp, dt);
   n.quackT = (n.quackT || 0) - dt;
   if (n.quackT <= 0) {
     n.quackT = 3 + Math.random() * 4;
@@ -526,6 +750,25 @@ addNPC("gooseD4", { chapter: 4,
   update: (dt, t, g) => {
     const n = NPCS.gooseD4, C = g.charlie;
     if (G.chapter !== 4) return;
+
+    // the claim: while the toll's unpaid it stands ON the ball, wherever the
+    // ball lies. a nod bought civility, not charity — it plants either way.
+    if (d4Claiming(g) && !D4.victoryFly && D4.victoryLineT <= 0) {
+      const ball = g.items.find((i) => i.kind === "ball" && !i.held);
+      const bx = ball ? ball.x : D4POS.claim[0];
+      const by = (ball ? ball.y : D4POS.claim[1]) - 8;
+      stepToward(n, bx, by, 90, dt);
+      n.dir = C.x > n.x ? 1 : -1;
+      if (n.nodded) { n.menacing = false; n.honking = false; return; }
+      n.menacing = true;
+      const dC = Math.hypot(C.x - n.x, C.y - n.y);
+      if (dC < 220) {
+        n.honkT -= dt; n.honking = n.honkT > -0.4;
+        if (n.honkT <= 0) { n.honkT = 1.4 + Math.random(); if (AudioKit.HONK) AudioKit.HONK(); }
+      } else n.honking = false;
+      return;
+    }
+
     if (n.nodded) { n.menacing = false; n.honking = false; d4goosePatrol(n, dt); return; }
     n.menacing = true;
     const dC = Math.hypot(C.x - n.x, C.y - n.y);
