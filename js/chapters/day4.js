@@ -220,7 +220,9 @@ Chapters.register({
     if (D4.zoomHintT > 0) {
       D4.zoomHintT -= dt;
       if (D4.zoomHintT <= 0)
-        g.banner("psst — all this meadow? hold <b>Shift</b> for zoomies.");
+        g.banner(g.isTouch
+          ? "psst — all this meadow? push the stick to its edge for zoomies."
+          : "psst — all this meadow? hold <b>Shift</b> for zoomies.");
     }
 
     // ---- fetch: the kid lobs the ball into the meadow ×3; you bring it back ----
