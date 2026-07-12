@@ -66,6 +66,10 @@ const Chapters = (() => {
     // otherwise leak forward as grabbable clutter).
     G.items = [];
     G.charlie.carrying = null;
+    // …and yesterday's mood: day 3 pins proud at 999 for the biscuit trot home,
+    // and only the manual entry points reset it — advance()->start() would
+    // otherwise carry a permanent prance into every later day.
+    G.charlie.proud = 0;
 
     // spawn this day's items (skip any whose task is already done)
     if (def.items) {

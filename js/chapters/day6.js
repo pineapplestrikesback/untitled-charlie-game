@@ -257,9 +257,18 @@ Chapters.register({
       }
     }
 
-    // …and the meow cue follows her to whichever cover she's under now
+    // …and the meow cue follows her — to her current cover, or to wherever a
+    // mid-carry drop left her. The sprite re-attaches to the ground item too:
+    // onGrab hides it and nothing else ever brought it back, so a dropped
+    // kitten used to be invisible AND silent (the ground item draws nothing).
     if (!g.tasks.kitten.done && C.carrying !== "kittenItem") {
-      const [kx, ky] = D6_COVERS[D6.kittenSpot];
+      const ki = g.items.find((i) => i.kind === "kittenItem" && !i.held);
+      if (ki) {
+        const k = NPCS.strayKitten;
+        if (!k.active) { k.active = true; k.sitting = true; k.dir = C.x > ki.x ? 1 : -1; }
+        k.x = ki.x; k.y = ki.y;
+      }
+      const [kx, ky] = ki ? [ki.x, ki.y] : D6_COVERS[D6.kittenSpot];
       D6.meowT -= dt;
       if (D6.meowT <= 0) {
         D6.meowT = near(kx, ky, 400) ? 2.5 + Math.random() * 2 : 1;

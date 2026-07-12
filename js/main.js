@@ -130,6 +130,9 @@
     if (e.key.toLowerCase() === "e") grabOrDrop();
   });
   window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
+  // cmd-tabbing away strands held keys "down" (their keyup fires in another
+  // app) and Charlie walks on alone — let go of everything on focus loss
+  window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
   // one tap/click handler for every surface (pointerdown fires for touch too);
   // taps on real buttons (continue / new game / day chips) keep their own clicks
   window.addEventListener("pointerdown", (e) => {
