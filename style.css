@@ -7,9 +7,12 @@
 
 html, body {
   width: 100%; height: 100%;
+  height: 100dvh; /* track the real visible height when mobile URL bars come and go */
   overflow: hidden;
   background: #b5d99c;
   font-family: "Avenir Next", "Trebuchet MS", sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
 }
 
 #game {
@@ -18,6 +21,7 @@ html, body {
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none; /* the canvas is a joystick — never a scroll surface */
 }
 
 #ui {
@@ -48,11 +52,20 @@ html, body {
   position: absolute;
   top: 50%; left: 50%;
   transform: translate(-50%, -50%) rotate(-1.5deg);
+  z-index: 3; /* reads above the touch buttons */
+}
+/* deliberately-opened lists (Tab / 📝) take the pointer: finger-scrollable,
+   tap to dismiss. Auto-opened day-start nudges stay transparent so a drag
+   still moves Charlie right through them. */
+#todo.interactive .todo-paper {
+  pointer-events: auto;
+  touch-action: pan-y;
 }
 
 .todo-paper {
-  width: 340px;
+  width: min(340px, calc(100vw - 28px));
   max-height: 76vh;
+  max-height: 76dvh;
   overflow-y: auto;
   background: var(--paper);
   padding: 28px 30px 20px;
@@ -113,6 +126,12 @@ html, body {
   border-radius: 4px;
   box-shadow: 0 6px 24px rgba(50, 40, 20, 0.3);
   animation: bannerIn 0.35s ease-out;
+  /* width:max-content sidesteps the left:50% shrink-to-fit trap, which used
+     to squeeze banners into a skinny tower of four lines on phones */
+  width: max-content;
+  max-width: min(560px, calc(100vw - 24px));
+  text-align: center;
+  z-index: 3;
 }
 #banner .strike { text-decoration: line-through; text-decoration-color: #b2543f; text-decoration-thickness: 2.5px; }
 
@@ -157,15 +176,21 @@ html, body {
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
   background: rgba(60, 70, 45, 0.25);
   backdrop-filter: blur(2px);
+  /* short screens (phone landscape) need to scroll the card, so these
+     overlays take their own touches instead of passing through to the canvas */
+  pointer-events: auto;
+  overflow-y: auto;
+  z-index: 4;
 }
 
 .title-card, .ending-card {
   text-align: center;
   color: var(--paper);
+  margin: auto; /* centers when it fits, scrolls sanely when it doesn't */
+  padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  max-width: min(92vw, 760px);
 }
 
 .title-card h1, .ending-card h1 {
@@ -245,14 +270,17 @@ html, body {
   transform: translate(-50%, -50%);
 }
 
+/* a compact 2×2 cluster in the thumb corner (a tall column ate half the
+   playfield on phones): todo/sniff on top, grab + the big WOOF below */
 #touch-buttons {
   position: absolute;
   right: calc(16px + env(safe-area-inset-right));
   bottom: calc(22px + env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto auto;
   align-items: center;
-  gap: 14px;
+  justify-items: center;
+  gap: 12px;
 }
 #touch-buttons button {
   border: none;
@@ -270,16 +298,30 @@ html, body {
   transform: scale(0.92);
   background: rgba(253, 248, 236, 1);
 }
-#btn-bark { width: 94px; height: 94px; font-size: 18px; }
-#btn-grab { width: 68px; height: 68px; font-size: 26px; }
-#btn-sniff { width: 62px; height: 62px; font-size: 26px; }
+#btn-bark { width: 88px; height: 88px; font-size: 18px; }
+#btn-grab { width: 66px; height: 66px; font-size: 26px; }
+#btn-sniff { width: 60px; height: 60px; font-size: 25px; }
 #btn-sniff.on { background: #f4d99a; transform: scale(0.94); }
-#btn-todo { width: 54px; height: 54px; font-size: 22px; }
+#btn-todo { width: 52px; height: 52px; font-size: 21px; }
+
+@media (max-width: 420px), (max-height: 420px) {
+  #btn-bark { width: 76px; height: 76px; font-size: 16px; }
+  #btn-grab { width: 58px; height: 58px; font-size: 23px; }
+  #btn-sniff { width: 54px; height: 54px; font-size: 22px; }
+  #btn-todo { width: 46px; height: 46px; font-size: 19px; }
+  #touch-buttons { gap: 10px; }
+}
+
+/* keep the courage meter clear of the button cluster and any joystick */
+@media (max-width: 560px) {
+  #courage { bottom: 150px; }
+}
 
 /* ------- day title card ------- */
 #daycard {
   position: absolute;
   inset: 0;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -315,7 +357,7 @@ html, body {
 }
 
 /* ------- cutscene letterbox ------- */
-#letterbox { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#letterbox { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
 #letterbox .bar {
   position: absolute;
   left: 0; right: 0;

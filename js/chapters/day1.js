@@ -311,7 +311,9 @@ Chapters.register({
     // the one-time sniff tutorial, once the morning's had a moment to settle
     if (D1.hintPending && g.dayT > 3) {
       D1.hintPending = false;
-      g.banner("psst — hold <b>Q</b> to sniff. dotted trails lead to lost things.");
+      g.banner(g.isTouch
+        ? "psst — hold 👃 to sniff. dotted trails lead to lost things."
+        : "psst — hold <b>Q</b> to sniff. dotted trails lead to lost things.");
     }
   },
 

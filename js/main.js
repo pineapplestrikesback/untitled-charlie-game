@@ -98,6 +98,7 @@
   G.startEnding = () => {
     if (G.state === "ending") return;
     G.state = "ending";
+    if (G.syncTouchUI) G.syncTouchUI();
     G.finished = true;
     Save.write(G); // remember the week is done — no dead "continue" later
     AudioKit.fanfare();
@@ -129,8 +130,11 @@
     if (e.key.toLowerCase() === "e") grabOrDrop();
   });
   window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
-  window.addEventListener("pointerdown", () => {
-    if (G.state === "title") { if (!Save.has()) newGame(); return; }
+  // one tap/click handler for every surface (pointerdown fires for touch too);
+  // taps on real buttons (continue / new game / day chips) keep their own clicks
+  window.addEventListener("pointerdown", (e) => {
+    const onButton = e.target && e.target.closest && e.target.closest("button");
+    if (G.state === "title") { if (!onButton) titleKey(); return; }
     if (G.state === "play" && G.cutscene.active) { Cutscene.skip(); return; }
     if (G.state === "ending" && G.endShownAt && performance.now() - G.endShownAt > 1500)
       location.reload();
@@ -139,9 +143,14 @@
   // ---------------- touch controls ----------------
   const isTouch = window.matchMedia("(pointer: coarse)").matches ||
                   "ontouchstart" in window || location.search.includes("touch");
+  G.isTouch = isTouch; // chapters phrase their tutorial nudges around this
   G.touch = { id: null, sx: 0, sy: 0, dx: 0, dy: 0, active: false };
+  // buttons + joystick only belong on the play field — not over the title card
+  const syncTouchUI = () => {
+    if (isTouch) document.getElementById("touch-ui").classList.toggle("hidden", G.state !== "play");
+  };
+  G.syncTouchUI = syncTouchUI;
   if (isTouch) {
-    document.getElementById("touch-ui").classList.remove("hidden");
     document.getElementById("todo-hint").classList.add("hidden");
     document.querySelector("#title-screen .press").textContent = "tap to start";
     document.querySelector("#title-screen .controls").textContent =
@@ -153,14 +162,10 @@
     const JR = 52; // joystick radius in px
 
     canvas.addEventListener("touchstart", (e) => {
-      e.preventDefault();
-      if (G.state === "title") { if (!Save.has()) newGame(); return; }
-      if (G.state === "ending") {
-        if (G.endShownAt && performance.now() - G.endShownAt > 1500) location.reload();
-        return;
-      }
-      if (G.state === "play" && G.cutscene.active) { Cutscene.skip(); return; }
-      if (G.touch.id !== null) return;
+      e.preventDefault(); // title/ending/cutscene taps are the pointerdown handler's job
+      if (G.state !== "play") return;
+      if (G.todoOpen) toggleTodo(false); // touching the world puts the list away…
+      if (G.touch.id !== null) return;   // …and the same drag keeps moving Charlie
       const t = e.changedTouches[0];
       G.touch.id = t.identifier;
       G.touch.sx = t.clientX; G.touch.sy = t.clientY;
@@ -178,7 +183,16 @@
         let dx = (t.clientX - G.touch.sx) / JR;
         let dy = (t.clientY - G.touch.sy) / JR;
         const m = Math.hypot(dx, dy);
-        if (m > 1) { dx /= m; dy /= m; }
+        if (m > 1) {
+          dx /= m; dy /= m;
+          // floating stick: past full deflection the anchor trails the finger,
+          // so reversing direction never needs a re-grip (and a stick planted
+          // at the screen edge walks itself back into reach)
+          G.touch.sx = t.clientX - dx * JR;
+          G.touch.sy = t.clientY - dy * JR;
+          joy.style.left = G.touch.sx + "px";
+          joy.style.top = G.touch.sy + "px";
+        }
         G.touch.dx = dx; G.touch.dy = dy;
         knob.style.transform = `translate(calc(-50% + ${dx * JR}px), calc(-50% + ${dy * JR}px))`;
       }
@@ -195,12 +209,14 @@
     canvas.addEventListener("touchend", endTouch);
     canvas.addEventListener("touchcancel", endTouch);
 
+    // pointer events so the buttons also answer mice/styluses on touch laptops;
+    // preventDefault keeps the compatibility click from double-firing
     const bindBtn = (id, fn) => {
-      document.getElementById(id).addEventListener("touchstart", (e) => {
+      document.getElementById(id).addEventListener("pointerdown", (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (G.state === "play" && !inputBlocked()) fn();
-      }, { passive: false });
+      });
     };
     bindBtn("btn-bark", bark);
     bindBtn("btn-grab", grabOrDrop);
@@ -209,10 +225,11 @@
     // sniff is a hold button, not a tap
     const sniffBtn = document.getElementById("btn-sniff");
     const sniffOn = (e) => { e.preventDefault(); e.stopPropagation(); G.touchSniff = true; sniffBtn.classList.add("on"); };
-    const sniffOff = (e) => { G.touchSniff = false; sniffBtn.classList.remove("on"); };
-    sniffBtn.addEventListener("touchstart", sniffOn, { passive: false });
-    sniffBtn.addEventListener("touchend", sniffOff);
-    sniffBtn.addEventListener("touchcancel", sniffOff);
+    const sniffOff = () => { G.touchSniff = false; sniffBtn.classList.remove("on"); };
+    sniffBtn.addEventListener("pointerdown", sniffOn);
+    sniffBtn.addEventListener("pointerup", sniffOff);
+    sniffBtn.addEventListener("pointercancel", sniffOff);
+    sniffBtn.addEventListener("pointerleave", sniffOff);
   }
 
   // ---------------- title screen ----------------
@@ -221,7 +238,12 @@
     4: { x: 640, y: 1500 }, 5: { x: 2260, y: 1500 },
   }[n] || { x: 460, y: 880 });
 
-  function hideTitle() { document.getElementById("title-screen").classList.add("hidden"); }
+  // all three ways into play (new / continue / replay) come through here,
+  // and each sets G.state = "play" first — so this is where the touch UI wakes
+  function hideTitle() {
+    document.getElementById("title-screen").classList.add("hidden");
+    syncTouchUI();
+  }
 
   function mkBtn(label, cls, fn) {
     const b = document.createElement("button");
@@ -282,8 +304,8 @@
   function newGame() {
     AudioKit.ensure();
     Save.clear();
-    hideTitle();
     G.state = "play";
+    hideTitle();
     G.finished = false;
     initTasks(G);
     G.items = []; G.bones = new Set(); G.dug = new Set();
@@ -297,8 +319,8 @@
     AudioKit.ensure();
     const d = Save.read();
     if (!d) { newGame(); return; }
-    hideTitle();
     G.state = "play";
+    hideTitle();
     G.finished = !!d.finished;
     initTasks(G);
     for (const id in d.tasks) if (G.tasks[id]) G.tasks[id].done = !!d.tasks[id];
@@ -322,8 +344,8 @@
 
   function replayDay(n) {
     AudioKit.ensure();
-    hideTitle();
     G.state = "play";
+    hideTitle();
     initTasks(G);
     // days before n stay done; day n onward start fresh (bones are kept)
     for (const id in TASK_DEFS)
@@ -646,16 +668,35 @@
     if (foot) foot.textContent = `🦴 ${G.bones.size}/14   ·   — Charlie 🐾`;
   }
 
-  function toggleTodo(force) {
+  function toggleTodo(force, opts = {}) {
     G.todoOpen = force !== undefined ? force : !G.todoOpen;
-    document.getElementById("todo").classList.toggle("hidden", !G.todoOpen);
+    const el = document.getElementById("todo");
+    el.classList.toggle("hidden", !G.todoOpen);
+    el.classList.toggle("interactive", G.todoOpen && !opts.auto);
     if (G.todoOpen) renderTodo();
   }
 
   function openTodo(seconds) {
     renderTodo();
-    toggleTodo(true);
+    toggleTodo(true, { auto: true });
     G.todoAutoT = seconds;
+  }
+
+  // an interactive (deliberately opened) list scrolls under the finger and
+  // dismisses on a tap — scroll drags travel too far to count as one
+  {
+    const paper = document.querySelector(".todo-paper");
+    let tapStart = null;
+    paper.addEventListener("pointerdown", (e) => {
+      tapStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+    });
+    paper.addEventListener("pointerup", (e) => {
+      if (!tapStart) return;
+      const moved = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+      const held = performance.now() - tapStart.t;
+      tapStart = null;
+      if (moved < 12 && held < 600) toggleTodo(false);
+    });
   }
 
   // ---------------- ending ----------------
@@ -694,13 +735,17 @@
 
   // ---------------- render ----------------
   function render(t) {
-    const dpr = window.devicePixelRatio || 1;
+    // dpr 3 phones don't need 3x pixels of procedural shapes — cap at 2
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     if (canvas.width !== cw * dpr || canvas.height !== ch * dpr) {
       canvas.width = cw * dpr;
       canvas.height = ch * dpr;
     }
-    G.cam.zoom = Math.max(0.5, Math.min(1.25, Math.min(ch / 860, cw / 720)));
+    // phones bottom out at 0.5 zoom with the desktop floor, which shrinks the
+    // world to squint-size — hold them a notch closer instead
+    const zoomFloor = isTouch ? 0.62 : 0.5;
+    G.cam.zoom = Math.max(zoomFloor, Math.min(1.25, Math.min(ch / 860, cw / 720)));
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);

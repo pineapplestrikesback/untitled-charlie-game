@@ -1210,6 +1210,12 @@ function drawItemIcon(ctx, kind, x, y, t, held = false) {
 function drawBubble(ctx, x, y, text, o = {}) {
   ctx.save();
   ctx.translate(x, y);
+  // bubbles live in world space, so a zoomed-out camera (small phones) shrinks
+  // the dialogue below reading size — swell them back toward a constant
+  // on-screen size, tail staying pinned at (x, y)
+  const zoom = (typeof G !== "undefined" && G.cam && G.cam.zoom) || 1;
+  const k = Math.min(1.6, 1 / Math.max(0.62, zoom));
+  if (k > 1) ctx.scale(k, k);
   const fs = o.big ? 26 : 19;
   ctx.font = `${o.emoji ? fs + 4 : fs}px "Avenir Next", sans-serif`;
   const w = Math.max(34, ctx.measureText(text).width + 18);
